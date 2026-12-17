@@ -1,0 +1,66 @@
+name: Build Tyboard
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        shell: bash
+        run: ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee test.log
+
+      - name: Build debug + release APKs
+        shell: bash
+        run: ./gradlew assembleDebug assembleRelease --stacktrace 2>&1 | tee build.log
+
+      - name: Collect APKs
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Tyboard-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/Tyboard-release.apk
+          ls -la dist
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tyboard-apks
+          path: dist/*.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          generate_release_notes: true
+
+      - name: Surface compile errors as annotations
+        if: failure()
+        shell: bash
+        run: |
+          for f in test.log build.log; do
+            [ -f "$f" ] || continue
+            grep -E '^e: |error: |FAILURE: |What went wrong|Execution failed|FAILED' -A1 "$f" | head -80 | while IFS= read -r line; do
+              echo "::error::${line:0:400}"
+            done
+          done

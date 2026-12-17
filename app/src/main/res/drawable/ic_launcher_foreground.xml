@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Keycap -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,34 h32 a8,8 0 0 1 8,8 v22 a8,8 0 0 1 -8,8 h-32 a8,8 0 0 1 -8,-8 v-22 a8,8 0 0 1 8,-8 z" />
+    <!-- Letter T -->
+    <path
+        android:fillColor="#3D3BF3"
+        android:pathData="M40,44 h28 v6 h-11 v18 h-6 v-18 h-11 z" />
+    <!-- Accent dot -->
+    <path
+        android:fillColor="#2DE1C2"
+        android:pathData="M74,30 m-5,0 a5,5 0 1 0 10,0 a5,5 0 1 0 -10,0" />
+</vector>
