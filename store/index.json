@@ -1,0 +1,224 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "id": "midnight-neon",
+      "name": "Midnight Neon",
+      "type": "theme",
+      "author": "Tynote",
+      "description": "Deep navy with a cyan glow.",
+      "dark": true,
+      "colors": {
+        "background": "#0B0F1A",
+        "key": "#151B2E",
+        "text": "#E8F0FF",
+        "accent": "#00E5FF"
+      },
+      "keyStyle": "raised",
+      "corner": 10,
+      "border": false,
+      "font": "sans",
+      "opacity": 100
+    },
+    {
+      "id": "paper-ink",
+      "name": "Paper & Ink",
+      "type": "theme",
+      "author": "Tynote",
+      "description": "Warm paper tones with a serif face.",
+      "dark": false,
+      "colors": {
+        "background": "#F5F1E8",
+        "key": "#FFFFFF",
+        "text": "#2B2B2B",
+        "accent": "#8B5E3C"
+      },
+      "keyStyle": "flat",
+      "corner": 6,
+      "border": false,
+      "font": "serif",
+      "opacity": 100
+    },
+    {
+      "id": "sakura",
+      "name": "Sakura",
+      "type": "theme",
+      "author": "Tynote",
+      "description": "Soft blossom pink.",
+      "dark": false,
+      "colors": {
+        "background": "#FFF0F5",
+        "key": "#FFFFFF",
+        "text": "#4A2C3A",
+        "accent": "#FF6FA5"
+      },
+      "keyStyle": "raised",
+      "corner": 16,
+      "border": false,
+      "font": "sans",
+      "opacity": 100
+    },
+    {
+      "id": "emerald-night",
+      "name": "Emerald Night",
+      "type": "theme",
+      "author": "Tynote",
+      "description": "Dark forest greens.",
+      "dark": true,
+      "colors": {
+        "background": "#0D1F17",
+        "key": "#163326",
+        "text": "#E6FFF1",
+        "accent": "#2ECC71"
+      },
+      "keyStyle": "raised",
+      "corner": 9,
+      "border": false,
+      "font": "sans",
+      "opacity": 100
+    },
+    {
+      "id": "vampire",
+      "name": "Vampire",
+      "type": "theme",
+      "author": "Tynote",
+      "description": "Purple accent on charcoal.",
+      "dark": true,
+      "colors": {
+        "background": "#282A36",
+        "key": "#343746",
+        "text": "#F8F8F2",
+        "accent": "#BD93F9"
+      },
+      "keyStyle": "flat",
+      "corner": 12,
+      "border": false,
+      "font": "sans",
+      "opacity": 100
+    },
+    {
+      "id": "solar-sand",
+      "name": "Solar Sand",
+      "type": "theme",
+      "author": "Tynote",
+      "description": "Easy-on-the-eyes sand and blue.",
+      "dark": false,
+      "colors": {
+        "background": "#FDF6E3",
+        "key": "#EEE8D5",
+        "text": "#586E75",
+        "accent": "#268BD2"
+      },
+      "keyStyle": "flat",
+      "corner": 8,
+      "border": false,
+      "font": "sans",
+      "opacity": 100
+    },
+    {
+      "id": "ocean-breeze",
+      "name": "Ocean Breeze",
+      "type": "theme",
+      "author": "Tynote",
+      "description": "Fresh, bright and airy.",
+      "dark": false,
+      "colors": {
+        "background": "#E6F4FA",
+        "key": "#FFFFFF",
+        "text": "#0B3C5D",
+        "accent": "#1E88E5"
+      },
+      "keyStyle": "raised",
+      "corner": 14,
+      "border": false,
+      "font": "sans",
+      "opacity": 100
+    },
+    {
+      "id": "crimson",
+      "name": "Crimson",
+      "type": "theme",
+      "author": "Tynote",
+      "description": "Dark with a hot red accent.",
+      "dark": true,
+      "colors": {
+        "background": "#1A0A0F",
+        "key": "#2B1119",
+        "text": "#FFE9EE",
+        "accent": "#FF3B5C"
+      },
+      "keyStyle": "raised",
+      "corner": 8,
+      "border": false,
+      "font": "sans",
+      "opacity": 100
+    },
+    {
+      "id": "mint-outline",
+      "name": "Mint Outline",
+      "type": "theme",
+      "author": "Tynote",
+      "description": "Outlined keys with a monospace font.",
+      "dark": false,
+      "colors": {
+        "background": "#F2FBF7",
+        "key": "#FFFFFF",
+        "text": "#12372A",
+        "accent": "#16A085"
+      },
+      "keyStyle": "outlined",
+      "corner": 14,
+      "border": true,
+      "font": "mono",
+      "opacity": 100
+    },
+    {
+      "id": "colemak-dh",
+      "name": "Colemak-DH",
+      "type": "layout",
+      "author": "Tynote",
+      "description": "Colemak Mod-DH letter arrangement (English dictionary).",
+      "rows": [
+        "qwfpbjluy",
+        "arstgmneio",
+        "zxcdvkh"
+      ],
+      "popups": {
+        "a": "àáâäæãåā",
+        "e": "èéêëēėę",
+        "i": "ìíîïīį",
+        "o": "òóôöõøœō",
+        "u": "ùúûüū",
+        "n": "ñń",
+        "s": "ßśš",
+        "c": "çćč"
+      },
+      "speechLocale": "en-US",
+      "dictionary": "en"
+    },
+    {
+      "id": "workman",
+      "name": "Workman",
+      "type": "layout",
+      "author": "Tynote",
+      "description": "Workman letter arrangement (English dictionary).",
+      "rows": [
+        "qdrwbjfup",
+        "ashtgyneoi",
+        "zxmcvkl"
+      ],
+      "popups": {
+        "a": "àáâäæãåā",
+        "e": "èéêëēėę",
+        "i": "ìíîïīį",
+        "o": "òóôöõøœō",
+        "u": "ùúûüū",
+        "n": "ñń",
+        "s": "ßśš",
+        "c": "çćč"
+      },
+      "speechLocale": "en-US",
+      "dictionary": "en"
+    }
+  ]
+}

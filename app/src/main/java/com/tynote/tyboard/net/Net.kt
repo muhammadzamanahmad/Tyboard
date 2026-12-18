@@ -142,10 +142,30 @@ object Translator {
         return out
     }
 
+    private fun myMemoryCode(code: String): String = when (code) {
+        "zh" -> "zh-CN"
+        "auto" -> "Autodetect"
+        else -> code
+    }
+
+    private fun unescape(s: String): String =
+        androidx.core.text.HtmlCompat.fromHtml(s, androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
+
+    /** Turns an exception into text a user can act on. */
+    fun userMessage(e: Throwable): String = when {
+        e is java.net.UnknownHostException || e is java.net.ConnectException -> "No internet connection"
+        e is java.net.SocketTimeoutException -> "The translation service timed out. Try again"
+        e is IllegalStateException -> e.message ?: "Translation is not set up"
+        e.message?.contains("429") == true || e.message?.contains("LIMIT", ignoreCase = true) == true ->
+            "Daily free translation limit reached. Try later or use your own LibreTranslate server"
+        else -> e.message ?: "Network error"
+    }
+
     /** Blocking call: run on a background thread (see [Http.async]). */
     fun translate(settings: Settings, text: String, source: String, target: String): String {
         if (!settings.bool(K.TR_ENABLED)) throw IllegalStateException("Translation is turned off in settings")
         val provider = settings.str(K.TR_PROVIDER)
+        if (source == target) throw IllegalStateException("Choose two different languages")
         val sb = StringBuilder()
         for (part in chunk(text)) {
             if (provider == "libre") {
@@ -158,11 +178,15 @@ object Translator {
                 val resp = JSONObject(Http.postJson("$base/translate", body))
                 sb.append(resp.getString("translatedText"))
             } else {
-                val pair = (if (source == "auto") "Autodetect" else source) + "|" + target
+                val pair = myMemoryCode(source) + "|" + myMemoryCode(target)
                 val resp = JSONObject(Http.get("$MYMEMORY?q=${Http.enc(part)}&langpair=${Http.enc(pair)}"))
                 val status = resp.optInt("responseStatus", 200)
                 if (status != 200) throw java.io.IOException(resp.optString("responseDetails", "Translation failed"))
-                sb.append(resp.getJSONObject("responseData").getString("translatedText"))
+                val out = resp.getJSONObject("responseData").getString("translatedText")
+                if (out.startsWith("MYMEMORY WARNING", ignoreCase = true) || out.startsWith("PLEASE SELECT", ignoreCase = true)) {
+                    throw java.io.IOException(out)
+                }
+                sb.append(unescape(out))
             }
         }
         return sb.toString()

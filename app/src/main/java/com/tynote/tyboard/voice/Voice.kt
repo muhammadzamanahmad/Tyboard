@@ -28,7 +28,19 @@ class PermissionActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        finishWith(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (!granted && !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.RECORD_AUDIO)) {
+            // Denied with "don't ask again" (or auto-denied by Android): the system dialog can't be shown
+            // any more, so send the user to the app's permission page instead.
+            try {
+                val i = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i)
+                android.widget.Toast.makeText(this, "Turn on Microphone for Tyboard, then tap the mic again", android.widget.Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+            }
+        }
+        finishWith(granted)
     }
 
     private fun finishWith(granted: Boolean) {
@@ -54,7 +66,7 @@ class PermissionActivity : Activity() {
 /** Wraps Android's SpeechRecognizer for continuous dictation with live partial results. */
 class VoiceInput(private val context: Context, private val callback: Callback) {
 
-    enum class State { IDLE, LISTENING, ERROR }
+    enum class State { IDLE, LISTENING, PROCESSING, ERROR }
 
     interface Callback {
         fun onPartial(text: String)
@@ -68,6 +80,8 @@ class VoiceInput(private val context: Context, private val callback: Callback) {
     private var locale: String = ""
     private var preferOffline = true
     private var consecutiveEmpty = 0
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var retriedOnline = false
 
     val isAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
     val isActive: Boolean get() = active
@@ -76,6 +90,7 @@ class VoiceInput(private val context: Context, private val callback: Callback) {
         locale = localeTag
         preferOffline = offline
         consecutiveEmpty = 0
+        retriedOnline = false
         if (!isAvailable) {
             callback.onState(State.ERROR, "No speech recognition service is installed on this device")
             return
@@ -102,15 +117,30 @@ class VoiceInput(private val context: Context, private val callback: Callback) {
                 if (locale.isNotEmpty()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
             }
             recognizer?.startListening(intent)
-            callback.onState(State.LISTENING, "Listening…")
+            callback.onState(State.LISTENING, "Listening… speak now")
         } catch (e: Exception) {
             active = false
+            resetRecognizer()
             callback.onState(State.ERROR, "Could not start voice input")
         }
     }
 
+    private fun resetRecognizer() {
+        try {
+            recognizer?.destroy()
+        } catch (e: Exception) {
+        }
+        recognizer = null
+    }
+
+    /** Restarts listening shortly after the previous session ended; an instant restart makes many recognizers report "busy". */
+    private fun listenSoon() {
+        handler.postDelayed({ if (active) listen() }, 250)
+    }
+
     fun stop() {
         active = false
+        handler.removeCallbacksAndMessages(null)
         try {
             recognizer?.stopListening()
             recognizer?.cancel()
@@ -121,6 +151,7 @@ class VoiceInput(private val context: Context, private val callback: Callback) {
 
     fun destroy() {
         active = false
+        handler.removeCallbacksAndMessages(null)
         try {
             recognizer?.destroy()
         } catch (e: Exception) {
@@ -133,7 +164,9 @@ class VoiceInput(private val context: Context, private val callback: Callback) {
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(rmsdB: Float) = callback.onLevel(rmsdB)
         override fun onBufferReceived(buffer: ByteArray?) {}
-        override fun onEndOfSpeech() {}
+        override fun onEndOfSpeech() {
+            if (active) callback.onState(State.PROCESSING, "Processing…")
+        }
         override fun onEvent(eventType: Int, params: Bundle?) {}
 
         override fun onPartialResults(partialResults: Bundle?) {
@@ -147,7 +180,7 @@ class VoiceInput(private val context: Context, private val callback: Callback) {
                 consecutiveEmpty = 0
                 callback.onFinal(t)
             }
-            if (active) listen()
+            if (active) listenSoon()
         }
 
         override fun onError(error: Int) {
@@ -155,15 +188,30 @@ class VoiceInput(private val context: Context, private val callback: Callback) {
             if (quiet && active) {
                 consecutiveEmpty++
                 if (consecutiveEmpty < 3) {
-                    listen()
+                    listenSoon()
                     return
                 }
                 active = false
                 callback.onState(State.IDLE, "Didn't hear anything. Tap the mic to try again")
                 return
             }
+            // Some devices lack an offline pack for the chosen language: retry once with the online service.
+            val langProblem = error == 12 || error == 13
+            if (langProblem && preferOffline && !retriedOnline && active) {
+                retriedOnline = true
+                preferOffline = false
+                resetRecognizer()
+                listenSoon()
+                return
+            }
             active = false
+            resetRecognizer()
             val msg = when (error) {
+                SpeechRecognizer.ERROR_AUDIO -> "Couldn't use the microphone. Is another app using it?"
+                SpeechRecognizer.ERROR_SERVER -> "The speech service had a problem, try again"
+                12 -> "This language isn't supported by the speech service"
+                13 -> "Language pack not available. Connect to the internet or download it in Android settings"
+                11 -> "Speech service was disconnected, try again"
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is needed"
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
                     "The speech service needs a connection for this language"

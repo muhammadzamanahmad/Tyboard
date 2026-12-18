@@ -9,6 +9,7 @@ object Codes {
     const val DELETE = -5
     const val LANGUAGE = -6
     const val EMOJI = -7
+    const val NUMPAD = -8
     const val ENTER = 10
     const val SPACE = 32
 }
@@ -29,7 +30,7 @@ data class Key(
     val isLetter: Boolean get() = isChar && label.length == 1 && label[0].isLetter()
 }
 
-enum class Page { LETTERS, SYMBOLS, SYMBOLS2 }
+enum class Page { LETTERS, SYMBOLS, SYMBOLS2, NUMPAD }
 
 /** A language layout: rows of lowercase letters plus long-press alternates. */
 class LayoutDef(
@@ -37,7 +38,9 @@ class LayoutDef(
     val name: String,
     val speechLocale: String,
     val letterRows: List<String>,
-    val popups: Map<String, String>
+    val popups: Map<String, String>,
+    /** Which dictionary asset (dict_<dictId>.txt) powers suggestions for this layout; "" means none ships. */
+    val dictId: String = id
 )
 
 object Layouts {
@@ -68,7 +71,31 @@ object Layouts {
         )
     )
 
-    val all: List<LayoutDef> = listOf(english, spanish, german)
+    /** Alternative English arrangement; shares the English dictionary. */
+    val colemak = LayoutDef(
+        id = "colemak", name = "English (Colemak)", speechLocale = "en-US",
+        letterRows = listOf("qwfpgjluy", "arstdhneio", "zxcvbkm"),
+        popups = english.popups,
+        dictId = "en"
+    )
+
+    /** French AZERTY. Typing only: no French word list ships yet, so there are no suggestions. */
+    val french = LayoutDef(
+        id = "fr", name = "Français (AZERTY)", speechLocale = "fr-FR",
+        letterRows = listOf("azertyuiop", "qsdfghjklm", "wxcvbn"),
+        popups = mapOf(
+            "a" to "àâæáä", "e" to "éèêëę", "i" to "îïíì", "o" to "ôœöó", "u" to "ùûüú", "c" to "ç", "y" to "ÿ"
+        ),
+        dictId = ""
+    )
+
+    val builtin: List<LayoutDef> = listOf(english, spanish, german, french, colemak)
+
+    /** Layouts installed from the theme store; filled in by PackStore. */
+    @Volatile
+    var custom: List<LayoutDef> = emptyList()
+
+    val all: List<LayoutDef> get() = builtin + custom
 
     fun byId(id: String): LayoutDef = all.firstOrNull { it.id == id } ?: english
 
@@ -116,7 +143,24 @@ object Layouts {
                 for (c in "*\"':;!?") r3.add(Key(c.toString(), c.code))
                 r3.add(del)
                 out.add(r3)
-                out.add(bottomRow(Codes.LETTERS, "ABC", multiLang, enter))
+                out.add(bottomRow(Codes.LETTERS, "ABC", multiLang, enter, numpad = true))
+            }
+            Page.NUMPAD -> {
+                val e = enter.copy(weight = 1f)
+                out.add(listOf(Key("1", '1'.code), Key("2", '2'.code), Key("3", '3'.code), Key("⌫", Codes.DELETE, 1f, special = true)))
+                out.add(
+                    listOf(
+                        Key("4", '4'.code), Key("5", '5'.code), Key("6", '6'.code),
+                        Key("-", '-'.code, popups = listOf("+", "*", "#", "/", "(", ")", "=", "%"))
+                    )
+                )
+                out.add(listOf(Key("7", '7'.code), Key("8", '8'.code), Key("9", '9'.code), e))
+                out.add(
+                    listOf(
+                        Key("ABC", Codes.LETTERS, 1f, special = true), Key(",", ','.code), Key("0", '0'.code, popups = listOf("+")),
+                        Key(".", '.'.code)
+                    )
+                )
             }
             Page.SYMBOLS2 -> {
                 out.add("~`|•√π÷×¶∆".map { Key(it.toString(), it.code) })
@@ -126,7 +170,7 @@ object Layouts {
                 for (c in "%©®™✓[]") r3.add(Key(c.toString(), c.code))
                 r3.add(del)
                 out.add(r3)
-                out.add(bottomRow(Codes.LETTERS, "ABC", multiLang, enter))
+                out.add(bottomRow(Codes.LETTERS, "ABC", multiLang, enter, numpad = true))
             }
         }
         return out
@@ -138,13 +182,14 @@ object Layouts {
         return Key(c.toString(), c.code, popups = withDigit, hint = hint)
     }
 
-    private fun bottomRow(modeCode: Int, modeLabel: String, multiLang: Boolean, enter: Key): List<Key> {
+    private fun bottomRow(modeCode: Int, modeLabel: String, multiLang: Boolean, enter: Key, numpad: Boolean = false): List<Key> {
         val row = ArrayList<Key>()
         row.add(Key(modeLabel, modeCode, 1.4f, special = true))
         row.add(Key("😀", Codes.EMOJI, 1f, special = true))
+        if (numpad) row.add(Key("123", Codes.NUMPAD, 1f, special = true))
         if (multiLang) row.add(Key("🌐", Codes.LANGUAGE, 1f, special = true))
         row.add(Key(",", ','.code, 1f, popups = topSymbolPopups[","] ?: emptyList()))
-        row.add(Key(" ", Codes.SPACE, if (multiLang) 3.2f else 4.2f))
+        row.add(Key(" ", Codes.SPACE, (if (multiLang) 3.2f else 4.2f) - (if (numpad) 1f else 0f)))
         row.add(Key(".", '.'.code, 1f, popups = topSymbolPopups["."] ?: emptyList()))
         row.add(enter)
         return row

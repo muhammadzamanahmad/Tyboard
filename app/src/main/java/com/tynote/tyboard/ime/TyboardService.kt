@@ -183,7 +183,9 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         }
         // Numeric fields start on the symbols page.
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
-        page = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE || cls == InputType.TYPE_CLASS_DATETIME) {
+        page = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) {
+            Page.NUMPAD
+        } else if (cls == InputType.TYPE_CLASS_DATETIME) {
             Page.SYMBOLS
         } else {
             Page.LETTERS
@@ -537,31 +539,31 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
     // ---- engines ---------------------------------------------------------------------------------
     private fun loadEngine(def: LayoutDef) {
         synchronized(engines) {
-            if (engines.containsKey(def.id) || !loading.add(def.id)) return
+            if (def.dictId.isEmpty() || engines.containsKey(def.dictId) || !loading.add(def.dictId)) return
         }
         Thread {
             try {
-                val dict = WordDictionary.parse(assets.open("dict_${def.id}.txt").bufferedReader().use { it.readText() })
+                val dict = WordDictionary.parse(assets.open("dict_${def.dictId}.txt").bufferedReader().use { it.readText() })
                 val bigrams = try {
-                    SuggestionEngine.parseBigrams(assets.open("bigrams_${def.id}.txt").bufferedReader().use { it.readText() })
+                    SuggestionEngine.parseBigrams(assets.open("bigrams_${def.dictId}.txt").bufferedReader().use { it.readText() })
                 } catch (e: Exception) {
                     emptyMap()
                 }
                 val eng = SuggestionEngine(dict, bigrams)
                 eng.userWords = userDict.confirmedWords().toMap()
                 synchronized(engines) {
-                    engines[def.id] = eng
-                    decoders[def.id] = SwipeDecoder(dict)
-                    loading.remove(def.id)
+                    engines[def.dictId] = eng
+                    decoders[def.dictId] = SwipeDecoder(dict)
+                    loading.remove(def.dictId)
                 }
                 main.post { refreshSuggestions() }
             } catch (e: Exception) {
-                synchronized(engines) { loading.remove(def.id) }
+                synchronized(engines) { loading.remove(def.dictId) }
             }
         }.start()
     }
 
-    private fun engine(): SuggestionEngine? = synchronized(engines) { engines[layoutDef.id] }
+    private fun engine(): SuggestionEngine? = synchronized(engines) { engines[layoutDef.dictId] }
 
     private fun syncUserWords() {
         val map = userDict.confirmedWords().toMap()
@@ -593,6 +595,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
                 Codes.ENTER -> handleEnter()
                 Codes.SYMBOLS -> switchPage(Page.SYMBOLS)
                 Codes.SYMBOLS2 -> switchPage(Page.SYMBOLS2)
+                Codes.NUMPAD -> switchPage(Page.NUMPAD)
                 Codes.LETTERS -> switchPage(Page.LETTERS)
                 Codes.LANGUAGE -> nextLanguage()
                 Codes.EMOJI -> openPanel("emoji")
@@ -852,7 +855,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
     private fun handleSwipe(path: List<PointF>) {
         val ic = currentInputConnection ?: return
         if (capture != null || !settings.bool(K.SWIPE)) return
-        val dec = synchronized(engines) { decoders[layoutDef.id] }
+        val dec = synchronized(engines) { decoders[layoutDef.dictId] }
         val eng = engine()
         if (dec == null || eng == null) {
             toast("Dictionary is still loading, try again in a moment")
@@ -912,13 +915,27 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
                 val fix = eng.autocorrection(typed, prevWord)
                 if (fix != null) primary = list.indexOf(fix).coerceAtLeast(0)
             }
-            showSuggestionStrip(list, primary)
+            showSuggestionStrip(list + emojiSuggestions(typed), primary)
         } else if (composing.isEmpty() && settings.bool(K.NEXT_WORD)) {
             showSuggestionStrip(eng.nextWords(prevWord, prevWord2), -1)
         } else if (composing.isEmpty()) {
             showSuggestionStrip(emptyList(), 0)
         }
         scheduleLiveTranslation()
+    }
+
+    /** Up to two emoji whose keyword is exactly the word being typed (e.g. "pizza" -> 🍕). */
+    private fun emojiSuggestions(typed: String): List<String> {
+        val w = typed.lowercase()
+        if (w.length < 3) return emptyList()
+        val out = ArrayList<String>(2)
+        for (c in emojiCategories) for (e in c.emojis) {
+            if (e.keywords.lowercase().split(" ").contains(w)) {
+                out.add(EmojiTone.apply(e.char, emojiStore.skinTone))
+                if (out.size >= 2) return out
+            }
+        }
+        return out
     }
 
     private fun showSuggestionStrip(list: List<String>, primary: Int) {
@@ -934,7 +951,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
             ic.commitText(word, 1)
             ic.commitText(" ", 1)
             swipePending = false
-            rememberWord(word, if (word == typed) typed else "")
+            if (word.first().isLetter()) rememberWord(word, if (word == typed) typed else "") else emojiStore.addRecent(word)
         } else {
             val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
             if (before.isNotEmpty() && !before[0].isWhitespace()) ic.commitText(" ", 1)
@@ -986,8 +1003,9 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
                 topBar.showResults(
                     "🔍 $query", found,
                     { e ->
-                        hostBridge.insertText(e)
-                        emojiStore.addRecent(e)
+                        val toned = EmojiTone.apply(EmojiTone.base(e), emojiStore.skinTone)
+                        hostBridge.insertText(toned)
+                        emojiStore.addRecent(toned)
                         endCapture(false)
                     },
                     { endCapture(false) }
@@ -1016,6 +1034,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
             "translate" -> openPanel("translate")
             "gif" -> openPanel("gif")
             "edit" -> openPanel("edit")
+            "numpad" -> switchPage(Page.NUMPAD)
             "settings" -> hostBridge.openSettings()
             "onehand" -> {
                 val next = when (settings.str(K.LAYOUT_MODE)) {

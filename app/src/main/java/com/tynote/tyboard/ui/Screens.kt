@@ -95,6 +95,7 @@ class DashboardFragment : BaseScreen() {
 
     private fun extraEntries(): List<Entry> = listOf(
         Entry("Themes & colours", "Presets, custom colours, background image", "themes", null),
+        Entry("Theme & layout store", "Download, preview and install themes and layouts", "store", null),
         Entry("Personal dictionary", "Words you added or the keyboard learned", "dictionary", null),
         Entry("Text shortcuts", "Expand short triggers into phrases", "shortcuts", null),
         Entry("Customize toolbar", "Choose and reorder toolbar buttons", "toolbar", null),
@@ -142,6 +143,13 @@ class DashboardFragment : BaseScreen() {
         for (e in extraEntries()) {
             add(row(e.title, e.summary) { (activity as MainActivity).navigate(e.dest, null) }, 8)
         }
+        add(row("Reset all settings", "Restore every setting to its default (your dictionary and clips are kept)") {
+            Ui.confirm(ctx, "Reset all settings?", "Themes, toolbar, sounds and all other options go back to their defaults.", "Reset") {
+                settings.resetAll()
+                toast("Settings reset")
+                refreshRecents()
+            }
+        }, 8)
     }
 
     private fun row(title: String, summary: String, onClick: () -> Unit): View {
@@ -549,6 +557,7 @@ class ThemeFragment : BaseScreen() {
         add(swatches, 8)
         buildSwatches()
 
+        add(Ui.button(ctx, "Browse the theme & layout store") { (activity as MainActivity).navigate("store", null) }, 12)
         add(Ui.title(ctx, "Light / dark"), 20)
         val modes = listOf("system" to "Follow system", "light" to "Light", "dark" to "Dark")
         val modeRow = Ui.horizontal(ctx)

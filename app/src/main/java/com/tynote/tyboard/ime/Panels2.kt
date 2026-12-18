@@ -277,6 +277,7 @@ class TranslatePanel(context: Context, private val host: PanelHost) : Panel(cont
     private var usedSelection = false
     private var lastTranslation = ""
     private var requestId = 0
+    private lateinit var consent: View
 
     init {
         val t = host.theme
@@ -306,6 +307,11 @@ class TranslatePanel(context: Context, private val host: PanelHost) : Panel(cont
         root.addView(scroll, lp)
 
         val actions = UI.row(context)
+        consent = UI.chip(context, "Turn on", t, true, 13f) {
+            settings.putBool(K.TR_ENABLED, true)
+            refreshHint()
+        }
+        actions.addView(consent, UI.lp(UI.WRAP, UI.WRAP, 0f, 2, context))
         actions.addView(UI.chip(context, "Translate", t, true, 13f) { doTranslate() }, UI.lp(UI.WRAP, UI.WRAP, 0f, 2, context))
         actions.addView(UI.chip(context, "Replace", t, false, 13f) { replace() }, UI.lp(UI.WRAP, UI.WRAP, 0f, 2, context))
         actions.addView(UI.chip(context, "Insert", t, false, 13f) { insert() }, UI.lp(UI.WRAP, UI.WRAP, 0f, 2, context))
@@ -326,10 +332,11 @@ class TranslatePanel(context: Context, private val host: PanelHost) : Panel(cont
     }
 
     private fun refreshHint() {
+        consent.visibility = if (settings.bool(K.TR_ENABLED)) View.GONE else View.VISIBLE
         resultView.text = when {
             !settings.bool(K.TR_ENABLED) ->
-                "Translation is off. It is an online feature: the text you translate is sent to the service chosen in " +
-                    "settings → Translation. Turn it on there to use it."
+                "Translation is an online feature. When you tap Translate, only the text you are translating is sent to " +
+                    "the service chosen in Settings → Translation (default: MyMemory, free, no account). Tap \"Turn on\" to allow this."
             host.isPrivateField() -> "Translation is disabled in password and private fields."
             else -> "Type or select some text, then tap Translate. Only the text you translate is sent."
         }
@@ -379,7 +386,6 @@ class TranslatePanel(context: Context, private val host: PanelHost) : Panel(cont
         }
         if (!settings.bool(K.TR_ENABLED)) {
             refreshHint()
-            host.openSettings()
             return
         }
         val selected = host.selectedText()
@@ -399,7 +405,7 @@ class TranslatePanel(context: Context, private val host: PanelHost) : Panel(cont
                 resultView.text = it
             }.onFailure {
                 lastTranslation = ""
-                resultView.text = "Couldn't translate: ${it.message ?: "network error"}"
+                resultView.text = "Couldn't translate: ${com.tynote.tyboard.net.Translator.userMessage(it)}"
             }
         }
     }

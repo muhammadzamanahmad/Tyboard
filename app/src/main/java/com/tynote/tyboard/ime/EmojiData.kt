@@ -6,6 +6,37 @@ data class Emoji(val char: String, val keywords: String)
 
 data class EmojiCategory(val id: String, val icon: String, val name: String, val emojis: List<Emoji>)
 
+/** Skin-tone (Fitzpatrick) variations: applied to emoji whose base character supports them on this device. */
+object EmojiTone {
+    private val modifiers = intArrayOf(0, 0x1F3FB, 0x1F3FC, 0x1F3FD, 0x1F3FE, 0x1F3FF)
+    private val paint = Paint()
+    private val cache = HashMap<String, String?>()
+
+    /** Returns the tone-adjusted emoji, or the emoji unchanged when [tone] is 0 or it has no variants. */
+    fun apply(e: String, tone: Int): String {
+        if (tone <= 0 || tone >= modifiers.size || e.isEmpty()) return e
+        val key = e + "#" + tone
+        if (cache.containsKey(key)) return cache[key] ?: e
+        val first = e.codePointAt(0)
+        var rest = e.substring(Character.charCount(first))
+        if (rest.startsWith("\uFE0F")) rest = rest.substring(1)
+        val candidate = StringBuilder().appendCodePoint(first).appendCodePoint(modifiers[tone]).append(rest).toString()
+        val ok = first >= 0x261D && runCatching { paint.hasGlyph(candidate) }.getOrDefault(false)
+        cache[key] = if (ok) candidate else null
+        return if (ok) candidate else e
+    }
+
+    fun supports(e: String): Boolean = apply(e, 1) != e
+
+    /** Removes any skin-tone modifier so tones can be re-applied. */
+    fun base(e: String): String {
+        if (e.codePoints().noneMatch { it in 0x1F3FB..0x1F3FF }) return e
+        val sb = StringBuilder()
+        e.codePoints().filter { it !in 0x1F3FB..0x1F3FF }.forEach { sb.appendCodePoint(it) }
+        return sb.toString()
+    }
+}
+
 object EmojiData {
 
     private const val SMILEYS = """

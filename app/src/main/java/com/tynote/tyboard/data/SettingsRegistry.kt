@@ -81,6 +81,12 @@ object K {
     const val RECENT_FEATURES = "recent_features"
     const val RECENT_SETTINGS = "recent_settings"
     const val ONBOARDED = "onboarded"
+
+    // Theme / layout store
+    const val STORE_URL = "store_url"
+    const val STORE_FAVS = "store_favorites"
+    const val STORE_RECENT = "store_recent"
+    const val APPLIED_PACK = "applied_pack"
 }
 
 enum class SType { SWITCH, LIST, SLIDER, TEXT, SECRET }
@@ -174,6 +180,7 @@ object SettingsRegistry {
         list(K.FONT, Screen.APPEARANCE, "Key font", "Typeface used on keys", "sans",
             listOf("sans" to "Sans", "medium" to "Sans medium", "condensed" to "Condensed", "serif" to "Serif", "mono" to "Monospace", "casual" to "Casual"), "typeface"),
         slider(K.TEXT_SCALE, Screen.APPEARANCE, "Key text size", "Size of the letters on keys (%)", 100, 70, 140, "font size"),
+        text(K.STORE_URL, Screen.APPEARANCE, "Theme store address", "Advanced: a different https:// address that serves a store index (leave empty for the official Tyboard store)", "", kw = "download community themes online"),
         slider(K.BG_DIM, Screen.APPEARANCE, "Background image dimming", "Darken a custom background so keys stay readable (%)", 25, 0, 80, "wallpaper picture"),
 
         // Feedback
@@ -191,7 +198,7 @@ object SettingsRegistry {
 
         // Voice
         list(K.VOICE_LANG, Screen.VOICE, "Voice input language", "Language used for speech recognition", "", voiceLanguageEntries, "speech dictation microphone"),
-        sw(K.VOICE_PREFER_OFFLINE, Screen.VOICE, "Prefer on-device recognition", "Ask the speech service to work offline when it can", true, "privacy offline"),
+        sw(K.VOICE_PREFER_OFFLINE, Screen.VOICE, "Prefer on-device recognition", "Ask the speech service to work offline when it can (falls back to online if no language pack)", false, "privacy offline"),
 
         // Translation
         sw(K.TR_ENABLED, Screen.TRANSLATION, "Enable online translation", "Sends the text you choose to translate to the translation service below", false, "translate consent online"),

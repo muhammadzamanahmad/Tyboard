@@ -16,6 +16,7 @@ import com.tynote.tyboard.ui.AboutFragment
 import com.tynote.tyboard.ui.DashboardFragment
 import com.tynote.tyboard.ui.DictionaryFragment
 import com.tynote.tyboard.ui.PrefScreenFragment
+import com.tynote.tyboard.ui.StoreFragment
 import com.tynote.tyboard.ui.ShortcutsFragment
 import com.tynote.tyboard.ui.ThemeFragment
 import com.tynote.tyboard.ui.ToolbarFragment
@@ -86,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     fun navigate(dest: String, focusKey: String?) {
         when {
             dest == "themes" -> push(ThemeFragment())
+            dest == "store" -> push(StoreFragment())
             dest == "dictionary" -> push(DictionaryFragment())
             dest == "shortcuts" -> push(ShortcutsFragment())
             dest == "toolbar" -> push(ToolbarFragment())

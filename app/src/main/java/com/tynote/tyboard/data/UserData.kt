@@ -320,7 +320,32 @@ class EmojiStore(private val settings: Settings) {
     fun addRecent(e: String) {
         if (settings.incognito) return
         settings.pushRecent("emoji_recents", e, 32)
+        val counts = freqMap()
+        counts[e] = (counts[e] ?: 0) + 1
+        // keep the table small: drop the least used when it grows
+        val kept = counts.entries.sortedByDescending { it.value }.take(80)
+        settings.putStr("emoji_freq", kept.joinToString(",") { it.key + ":" + it.value })
     }
+
+    private fun freqMap(): LinkedHashMap<String, Int> {
+        val m = LinkedHashMap<String, Int>()
+        for (part in settings.csv("emoji_freq", "")) {
+            val i = part.lastIndexOf(':')
+            if (i <= 0) continue
+            val n = part.substring(i + 1).toIntOrNull() ?: continue
+            m[part.substring(0, i)] = n
+        }
+        return m
+    }
+
+    /** Most used emoji, highest count first. */
+    fun frequent(limit: Int = 32): List<String> =
+        freqMap().entries.sortedByDescending { it.value }.take(limit).map { it.key }
+
+    /** 0 = default yellow, 1..5 = light to dark. */
+    var skinTone: Int
+        get() = settings.int("emoji_skin", 0).coerceIn(0, 5)
+        set(v) = settings.putInt("emoji_skin", v.coerceIn(0, 5))
 
     fun toggleFavorite(e: String): Boolean {
         val list = favorites().toMutableList()
@@ -335,5 +360,8 @@ class EmojiStore(private val settings: Settings) {
         return added
     }
 
-    fun clearRecents() = settings.remove("emoji_recents")
+    fun clearRecents() {
+        settings.remove("emoji_recents")
+        settings.remove("emoji_freq")
+    }
 }

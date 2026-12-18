@@ -125,6 +125,7 @@ object ToolbarItems {
         ToolbarItem("translate", "🌐", "Translate"),
         ToolbarItem("gif", "GIF", "GIFs & stickers"),
         ToolbarItem("edit", "✎", "Text editing"),
+        ToolbarItem("numpad", "123", "Number pad"),
         ToolbarItem("onehand", "🤚", "One-handed mode"),
         ToolbarItem("floating", "🪟", "Floating mode"),
         ToolbarItem("theme", "🎨", "Next theme"),

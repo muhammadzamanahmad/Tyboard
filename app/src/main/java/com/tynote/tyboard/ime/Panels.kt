@@ -73,6 +73,7 @@ class EmojiPanel(context: Context, private val host: PanelHost, private val stor
     private val adapter = EmojiAdapter()
     private val grid = RecyclerView(context)
     private val empty = TextView(context)
+    private lateinit var toneChip: TextView
     private var current = if (store.recents().isNotEmpty()) "recent" else categories.firstOrNull()?.id ?: "recent"
 
     init {
@@ -97,14 +98,20 @@ class EmojiPanel(context: Context, private val host: PanelHost, private val stor
         root.addView(frame, LinearLayout.LayoutParams(UI.MATCH, 0, 1f))
 
         val search = UI.chip(context, "🔍 Search", t, false, 14f) { host.startEmojiSearch() }
-        root.addView(panelBottomBar(context, host, listOf(search)), LinearLayout.LayoutParams(UI.MATCH, context.dpi(46)))
+        toneChip = UI.chip(context, EmojiTone.apply("✋", store.skinTone), t, false, 16f) {
+            store.skinTone = (store.skinTone + 1) % 6
+            toneChip.text = EmojiTone.apply("✋", store.skinTone)
+            host.toast(if (store.skinTone == 0) "Skin tone: default" else "Skin tone: ${store.skinTone} of 5")
+            showCurrent()
+        }
+        root.addView(panelBottomBar(context, host, listOf(search, toneChip)), LinearLayout.LayoutParams(UI.MATCH, context.dpi(46)))
         addView(root, android.widget.FrameLayout.LayoutParams(UI.MATCH, UI.MATCH))
         rebuildTabs()
         showCurrent()
     }
 
     override fun onShown() {
-        if (current == "recent" || current == "fav") showCurrent()
+        if (current == "recent" || current == "fav" || current == "freq") showCurrent()
     }
 
     private fun rebuildTabs() {
@@ -121,6 +128,7 @@ class EmojiPanel(context: Context, private val host: PanelHost, private val stor
             tabsRow.addView(chip, lp)
         }
         add("recent", "🕘")
+        add("freq", "🔥")
         add("fav", "⭐")
         for (c in categories) add(c.id, c.icon)
     }
@@ -128,6 +136,7 @@ class EmojiPanel(context: Context, private val host: PanelHost, private val stor
     private fun showCurrent() {
         val list: List<String> = when (current) {
             "recent" -> store.recents()
+            "freq" -> store.frequent()
             "fav" -> store.favorites()
             else -> categories.firstOrNull { it.id == current }?.emojis?.map { it.char } ?: emptyList()
         }
@@ -136,7 +145,11 @@ class EmojiPanel(context: Context, private val host: PanelHost, private val stor
         grid.scrollToPosition(0)
         if (list.isEmpty()) {
             empty.visibility = View.VISIBLE
-            empty.text = if (current == "fav") "Long-press an emoji to add it to favourites" else "Emoji you use will appear here"
+            empty.text = when (current) {
+                "fav" -> "Long-press an emoji to add it to favourites"
+                "freq" -> "Your most-used emoji will appear here"
+                else -> "Emoji you use will appear here"
+            }
         } else {
             empty.visibility = View.GONE
         }
@@ -156,7 +169,7 @@ class EmojiPanel(context: Context, private val host: PanelHost, private val stor
         override fun getItemCount(): Int = items.size
 
         override fun onBindViewHolder(holder: EmojiVH, position: Int) {
-            val e = items[position]
+            val e = EmojiTone.apply(EmojiTone.base(items[position]), store.skinTone)
             holder.tv.text = e
             holder.tv.setOnClickListener {
                 host.insertText(e)
@@ -186,6 +199,22 @@ class ClipboardPanel(context: Context, private val host: PanelHost, private val 
         val title = UI.text(context, "Clipboard", 15f, t.text, true)
         header.addView(title, LinearLayout.LayoutParams(0, UI.WRAP, 1f).also { it.gravity = Gravity.START })
         title.gravity = Gravity.START
+        header.addView(UI.chip(context, "Save current", t, false, 13f) {
+            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+            val text = try {
+                cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+            } catch (e: Exception) {
+                ""
+            }
+            when {
+                text.isBlank() -> host.toast("Nothing on the clipboard right now")
+                store.addCopied(text, false) -> {
+                    refresh()
+                    host.toast("Saved")
+                }
+                else -> host.toast("Not saved (looks sensitive, or incognito/off)")
+            }
+        })
         header.addView(UI.chip(context, "Clear", t, false, 13f) {
             store.clear(false)
             refresh()
@@ -198,7 +227,7 @@ class ClipboardPanel(context: Context, private val host: PanelHost, private val 
         empty.setTextColor(t.hint)
         empty.textSize = 13f
         empty.gravity = Gravity.CENTER
-        empty.text = "Copied text shows up here.\nPasswords, card numbers and codes are never saved."
+        empty.text = "Text you copy while Tyboard is your keyboard shows up here.\nAndroid doesn't let keyboards read anything copied earlier, so use \"Save current\" to add what's on the clipboard now.\nTap an item to paste it. Pin (📌) keeps it. Passwords, card numbers and codes are never saved."
         val frame = android.widget.FrameLayout(context)
         frame.addView(list, android.widget.FrameLayout.LayoutParams(UI.MATCH, UI.MATCH))
         frame.addView(empty, android.widget.FrameLayout.LayoutParams(UI.MATCH, UI.MATCH))
@@ -240,10 +269,11 @@ class ClipboardPanel(context: Context, private val host: PanelHost, private val 
                 row.addView(b, LinearLayout.LayoutParams(UI.WRAP, UI.WRAP))
                 return b
             }
+            val copy = btn("📋")
             val pin = btn("📌")
             val edit = btn("✎")
             val del = btn("🗑")
-            return ClipVH(row, text, pin, edit, del)
+            return ClipVH(row, text, copy, pin, edit, del)
         }
 
         override fun onBindViewHolder(holder: ClipVH, position: Int) {
@@ -254,6 +284,11 @@ class ClipboardPanel(context: Context, private val host: PanelHost, private val 
             holder.text.text = item.text
             holder.pin.alpha = if (item.pinned) 1f else 0.35f
             holder.row.setOnClickListener { host.insertText(item.text) }
+            holder.copy.setOnClickListener {
+                val cm = c.getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Tyboard", item.text))
+                host.toast("Copied")
+            }
             holder.pin.setOnClickListener {
                 store.setPinned(item.id, !item.pinned)
                 refresh()
@@ -274,7 +309,7 @@ class ClipboardPanel(context: Context, private val host: PanelHost, private val 
 
 private class EmojiVH(val tv: TextView) : RecyclerView.ViewHolder(tv)
 
-private class ClipVH(val row: LinearLayout, val text: TextView, val pin: TextView, val edit: TextView, val del: TextView) :
+private class ClipVH(val row: LinearLayout, val text: TextView, val copy: TextView, val pin: TextView, val edit: TextView, val del: TextView) :
     RecyclerView.ViewHolder(row)
 
 class EditPanel(context: Context, private val host: PanelHost) : Panel(context) {

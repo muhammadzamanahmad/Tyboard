@@ -88,25 +88,29 @@ object Themes {
         }
         var t = build(preset, dark)
         if (s.bool(K.USE_CUSTOM, false)) {
-            val bg = s.int(K.CUSTOM_BG, t.background)
-            val key = s.int(K.CUSTOM_KEY, t.key)
-            val text = s.int(K.CUSTOM_TEXT, t.text)
-            val accent = s.int(K.CUSTOM_ACCENT, t.accent)
-            t = t.copy(
-                background = bg,
-                key = key,
-                keyPressed = blend(key, accent, 0.45f),
-                special = blend(bg, key, 0.5f),
-                text = text,
-                hint = blend(text, bg, 0.45f),
-                accent = accent,
-                onAccent = onColor(accent),
-                bubble = key,
-                strip = blend(bg, 0xFF000000.toInt(), 0.08f)
+            t = fromColors(
+                t, s.int(K.CUSTOM_BG, t.background), s.int(K.CUSTOM_KEY, t.key),
+                s.int(K.CUSTOM_TEXT, t.text), s.int(K.CUSTOM_ACCENT, t.accent)
             )
         }
         return t
     }
+
+    /** Derives a full theme from four base colours (used for custom colours and store packs). */
+    fun fromColors(base: KeyboardTheme, bg: Int, key: Int, text: Int, accent: Int, dark: Boolean = base.dark): KeyboardTheme =
+        base.copy(
+            dark = dark,
+            background = bg,
+            key = key,
+            keyPressed = blend(key, accent, 0.45f),
+            special = blend(bg, key, 0.5f),
+            text = text,
+            hint = blend(text, bg, 0.45f),
+            accent = accent,
+            onAccent = onColor(accent),
+            bubble = key,
+            strip = blend(bg, 0xFF000000.toInt(), 0.08f)
+        )
 
     fun typeface(id: String): Typeface = when (id) {
         "medium" -> Typeface.create("sans-serif-medium", Typeface.NORMAL)

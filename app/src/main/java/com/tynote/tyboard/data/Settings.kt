@@ -52,6 +52,14 @@ class Settings private constructor(val context: Context, val sp: SharedPreferenc
         putStr(key, list.take(max).joinToString(","))
     }
 
+    /** Restores every setting to its default (personal data such as the dictionary is not touched). */
+    fun resetAll() {
+        val e = sp.edit()
+        for (k in sp.all.keys.toList()) e.remove(k)
+        e.apply()
+        com.tynote.tyboard.ime.BackgroundImage.delete(context)
+    }
+
     val incognito: Boolean get() = bool(K.INCOGNITO)
 
     fun register(l: SharedPreferences.OnSharedPreferenceChangeListener) = sp.registerOnSharedPreferenceChangeListener(l)
@@ -64,7 +72,13 @@ class Settings private constructor(val context: Context, val sp: SharedPreferenc
         fun get(context: Context): Settings {
             val app = context.applicationContext
             return instance ?: synchronized(this) {
-                instance ?: Settings(app, PreferenceManager.getDefaultSharedPreferences(app)).also { instance = it }
+                instance ?: Settings(app, PreferenceManager.getDefaultSharedPreferences(app)).also {
+                    instance = it
+                    try {
+                        com.tynote.tyboard.store.PackStore.load(app)
+                    } catch (e: Exception) {
+                    }
+                }
             }
         }
 
