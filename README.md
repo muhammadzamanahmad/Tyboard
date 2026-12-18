@@ -13,6 +13,15 @@ A private, customizable Android keyboard (input method) by **Tynote**. Original 
 - **Customization:** 10 themes, light/dark/system, custom colours, custom background image, key style / corners / borders / opacity / fonts / text size, key sounds + volume, haptics, height, one-handed and floating-style modes, customizable toolbar.
 - **Advanced:** searchable settings, personal dictionary, text shortcuts, incognito mode, recently used features, privacy controls (erase data).
 
+## What's new in 1.1.0
+- **Voice typing:** reworked permission flow (falls back to Android's app-settings page if the system prompt is blocked), listening / processing / error states, offline-to-online fallback, clearer error messages.
+- **Translation:** in-panel "Turn on" consent (no detour into settings), language-code fixes, entity decoding, and specific errors for no internet, timeouts and quota limits.
+- **Clipboard:** copy, pin, edit, delete, "Save current clipboard", and an honest note that Android only lets the active keyboard see copies made while it is active.
+- **Emoji:** skin-tone selector, frequently used tab, emoji suggestions in the suggestion bar, plus the existing categories, search, recents and favourites.
+- **Layouts:** dedicated numeric keypad (also opens automatically in number/phone fields), French AZERTY and Colemak, more via the store.
+- **Theme & layout store:** download, preview, install, apply and uninstall theme and layout packs; favourites and recents. Packs are data-only JSON, see [store/README.md](store/README.md).
+- Material-style vector toolbar icons, "Reset all settings".
+
 ## Install
 1. Download `Tyboard-release.apk` (or `Tyboard-debug.apk`) from the [Releases](../../releases) page.
 2. Open it on your phone and allow "install unknown apps" for your browser/files app when asked.
@@ -45,7 +54,9 @@ See [docs/PRIVACY.md](docs/PRIVACY.md). Summary: no analytics, no keystroke logg
 - Android keyboards cannot truly float over other apps; "floating" is a narrower, draggable keyboard.
 - Prediction/swipe use a compact built-in word list (no trained neural model), so accuracy is below Gboard.
 - Undo is only available where the host app supports it.
-- Only English, Spanish and German layouts/dictionaries ship; the layout system is built to add more.
+- English, Spanish and German have word lists; French AZERTY and store layouts type fine but have no suggestions unless a layout pack names an existing dictionary.
+- Skin tones apply only to emoji your device's font supports; there are no gender/other variation pickers.
+- Android doesn't let any keyboard read clipboard items copied before it became active.
 
 ## License
 MIT — see [LICENSE](LICENSE).
