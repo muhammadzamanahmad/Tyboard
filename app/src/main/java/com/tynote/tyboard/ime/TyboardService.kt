@@ -986,7 +986,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
                 topBar.showResults(
                     "🔍 $query", found,
                     { e ->
-                        insertText(e)
+                        hostBridge.insertText(e)
                         emojiStore.addRecent(e)
                         endCapture(false)
                     },

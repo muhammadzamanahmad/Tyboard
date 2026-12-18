@@ -65,7 +65,8 @@ jobs:
         run: |
           for f in test.log build.log; do
             [ -f "$f" ] || continue
-            grep -E '^e: |error: |FAILURE: |What went wrong|Execution failed|FAILED' -A1 "$f" | head -80 | while IFS= read -r line; do
-              echo "::error::${line:0:400}"
-            done
+            msg=$(grep -E '^e: ' "$f" | sed -E 's#file:///home/runner/work/[^/]+/[^/]+/app/src/main/java/com/tynote/tyboard/##' | sort -u | head -150 | cut -c1-230 | awk '{printf "%s%%0A", $0}')
+            [ -n "$msg" ] && echo "::error title=Kotlin errors ($f)::${msg}"
+            other=$(grep -E 'FAILURE: |What went wrong|Execution failed|FAILED|Test.*FAILED|AssertionError' -A1 "$f" | head -40 | cut -c1-200 | awk '{printf "%s%%0A", $0}')
+            [ -n "$other" ] && echo "::error title=Other ($f)::${other}"
           done
