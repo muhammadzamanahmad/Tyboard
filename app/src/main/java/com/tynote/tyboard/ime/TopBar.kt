@@ -177,6 +177,13 @@ class TopBar(context: Context) : FrameLayout(context) {
     private fun buildToolbar(): View {
         val inner = UI.row(context)
         for (item in toolbarItems) {
+            val glyph = Icons.imageView(context, item.id, theme.text)
+            if (glyph != null) {
+                glyph.contentDescription = item.label
+                glyph.setOnClickListener { onToolbar(item) }
+                inner.addView(glyph, LinearLayout.LayoutParams(context.dpi(48), LinearLayout.LayoutParams.MATCH_PARENT))
+                continue
+            }
             val tv = TextView(context)
             tv.text = item.icon
             tv.gravity = Gravity.CENTER
