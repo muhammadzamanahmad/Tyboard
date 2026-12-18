@@ -1,0 +1,73 @@
+package com.tynote.tyboard.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.preference.PreferenceManager
+
+/** Typed access to the default SharedPreferences, with defaults taken from [SettingsRegistry]. */
+class Settings private constructor(val context: Context, val sp: SharedPreferences) {
+
+    fun bool(key: String): Boolean {
+        val def = SettingsRegistry.byKey[key]?.defBool ?: false
+        return sp.getBoolean(key, def)
+    }
+
+    fun bool(key: String, def: Boolean): Boolean = sp.getBoolean(key, def)
+
+    fun int(key: String): Int {
+        val def = SettingsRegistry.byKey[key]?.defInt ?: 0
+        return try {
+            sp.getInt(key, def)
+        } catch (e: ClassCastException) {
+            def
+        }
+    }
+
+    fun int(key: String, def: Int): Int = try {
+        sp.getInt(key, def)
+    } catch (e: ClassCastException) {
+        def
+    }
+
+    fun str(key: String): String {
+        val def = SettingsRegistry.byKey[key]?.defStr ?: ""
+        return sp.getString(key, def) ?: def
+    }
+
+    fun str(key: String, def: String): String = sp.getString(key, def) ?: def
+
+    fun putBool(key: String, v: Boolean) = sp.edit().putBoolean(key, v).apply()
+    fun putInt(key: String, v: Int) = sp.edit().putInt(key, v).apply()
+    fun putStr(key: String, v: String) = sp.edit().putString(key, v).apply()
+    fun remove(key: String) = sp.edit().remove(key).apply()
+
+    fun csv(key: String, def: String): List<String> =
+        str(key, def).split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** Push a value to the front of a bounded, de-duplicated CSV list (recents). */
+    fun pushRecent(key: String, value: String, max: Int = 6) {
+        val list = csv(key, "").toMutableList()
+        list.remove(value)
+        list.add(0, value)
+        putStr(key, list.take(max).joinToString(","))
+    }
+
+    val incognito: Boolean get() = bool(K.INCOGNITO)
+
+    fun register(l: SharedPreferences.OnSharedPreferenceChangeListener) = sp.registerOnSharedPreferenceChangeListener(l)
+    fun unregister(l: SharedPreferences.OnSharedPreferenceChangeListener) = sp.unregisterOnSharedPreferenceChangeListener(l)
+
+    companion object {
+        @Volatile
+        private var instance: Settings? = null
+
+        fun get(context: Context): Settings {
+            val app = context.applicationContext
+            return instance ?: synchronized(this) {
+                instance ?: Settings(app, PreferenceManager.getDefaultSharedPreferences(app)).also { instance = it }
+            }
+        }
+
+        const val DEFAULT_TOOLBAR = "emoji,clipboard,voice,translate,gif,edit,settings"
+    }
+}
