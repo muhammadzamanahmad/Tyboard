@@ -7,16 +7,26 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Least privilege: the build job can only read the repository.
+# Only the separate "release" job below is granted write access.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      signed: ${{ steps.sign.outputs.signed }}
     steps:
-      - uses: actions/checkout@v4
+      # Third-party actions are pinned to full commit SHAs (the tag is in the comment).
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: '17'
@@ -24,53 +34,165 @@ jobs:
       - name: Prepare Android SDK (preinstalled on runner)
         shell: bash
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" || true
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      - name: Read version
+        id: meta
+        shell: bash
+        run: |
+          v=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Unit tests
         shell: bash
         run: ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee test.log
 
-      - name: Build debug + release APKs
+      - name: Android lint
         shell: bash
-        run: ./gradlew assembleDebug assembleRelease --stacktrace 2>&1 | tee build.log
+        run: ./gradlew lintDebug --stacktrace 2>&1 | tee lint.log
 
-      - name: Collect APKs
+      - name: Build debug APK
+        shell: bash
+        run: ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
+
+      # The release APK is built ONLY when the signing secrets exist. Secret values are passed
+      # to this one step through env, are never echoed, and the keystore lives in RUNNER_TEMP.
+      - name: Build signed release APK (only with your own key)
+        id: sign
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.TYBOARD_KEYSTORE_BASE64 }}
+          TYBOARD_KEYSTORE_PASSWORD: ${{ secrets.TYBOARD_KEYSTORE_PASSWORD }}
+          TYBOARD_KEY_ALIAS: ${{ secrets.TYBOARD_KEY_ALIAS }}
+          TYBOARD_KEY_PASSWORD: ${{ secrets.TYBOARD_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$TYBOARD_KEYSTORE_PASSWORD" ] || [ -z "$TYBOARD_KEY_ALIAS" ] || [ -z "$TYBOARD_KEY_PASSWORD" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Release APK not built::Signing secrets are not configured. No production APK was produced, and the debug key is never used for release. See docs/SIGNING.md."
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/tyboard-release.jks"
+          export TYBOARD_KEYSTORE_FILE="$RUNNER_TEMP/tyboard-release.jks"
+          ./gradlew assembleRelease --stacktrace > build-release.log 2>&1 || { tail -n 60 build-release.log | grep -vi 'password' ; rm -f "$TYBOARD_KEYSTORE_FILE"; exit 1; }
+          rm -f "$TYBOARD_KEYSTORE_FILE"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Collect, verify and checksum APKs
         shell: bash
         run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/Tyboard-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk dist/Tyboard-release.apk
-          ls -la dist
+          if [ "${{ steps.sign.outputs.signed }}" = "true" ]; then
+            cp app/build/outputs/apk/release/app-release.apk dist/Tyboard-release.apk
+          fi
+          {
+            echo "# APK verification"
+            echo
+            echo "Build tools: $(basename "$BT")"
+            for f in dist/*.apk; do
+              echo
+              echo "## $(basename "$f")"
+              echo '```'
+              "$BT/apksigner" verify --verbose --print-certs "$f" | grep -Ei 'Verifies|Verified using|signer #1 certificate (DN|SHA-256)|WARNING|ERROR' || true
+              "$BT/aapt2" dump badging "$f" | grep -E "^package:" | sed -E "s/ platformBuildVersion.*//"
+              echo '```'
+            done
+          } > dist/APK_VERIFICATION.md
+          for f in dist/*.apk; do "$BT/apksigner" verify "$f"; done
+          # Package IDs must be exactly what we ship.
+          "$BT/aapt2" dump badging dist/Tyboard-debug.apk | grep -q "package: name='com.tynote.tyboard.debug'"
+          if [ -f dist/Tyboard-release.apk ]; then
+            "$BT/aapt2" dump badging dist/Tyboard-release.apk | grep -q "package: name='com.tynote.tyboard'"
+            # Refuse to ship a release signed with the Android debug certificate.
+            if "$BT/apksigner" verify --print-certs dist/Tyboard-release.apk | grep -qi 'CN=Android Debug'; then
+              echo "::error::Release APK is signed with the debug certificate. Refusing."; exit 1
+            fi
+          fi
+          cp docs/SECURITY_AUDIT.md dist/SECURITY_AUDIT.md
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          t=f=e=s=0; rows=[]
+          for p in sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml')):
+              r=ET.parse(p).getroot()
+              a=[int(r.get(k,0)) for k in('tests','failures','errors','skipped')]
+              t+=a[0];f+=a[1];e+=a[2];s+=a[3]
+              rows.append(f"| {r.get('name').split('.')[-1]} | {a[0]} | {a[1]+a[2]} | {a[3]} |")
+          out=["# Unit test results","",f"Total: {t} tests, {f+e} failed, {s} skipped","","| Suite | Tests | Failed | Skipped |","|---|---|---|---|"]+rows
+          out+=["","Android lint report (debug) is attached as lint-report.html when produced.",
+                "","Not covered by CI: on-device checks (microphone, translation over the network, IME in third-party apps). See README."]
+          open('dist/TEST_RESULTS.md','w').write("\n".join(out)+"\n")
+          PY
+          cp app/build/reports/lint-results-debug.html dist/lint-report.html 2>/dev/null || true
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
-      - name: Upload APKs
-        uses: actions/upload-artifact@v4
+      - name: Upload build outputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Tyboard-apks
-          path: dist/*.apk
+          name: Tyboard-build
+          path: dist/*
 
-      - name: Publish GitHub Release
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.1.0' }}
-          target_commitish: ${{ github.sha }}
-          name: Tyboard ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.1.0' }}
-          overwrite_files: true
-          files: dist/*.apk
-          generate_release_notes: true
-
-      - name: Surface compile errors as annotations
+      - name: Surface failures as annotations
         if: failure()
         shell: bash
         run: |
-          for f in test.log build.log; do
+          for f in test.log lint.log build.log; do
             [ -f "$f" ] || continue
             msg=$( { grep -E '^e: ' "$f" || true; } | sed -E 's#file:///home/runner/work/[^/]+/[^/]+/app/src/main/java/com/tynote/tyboard/##' | sort -u | head -150 | cut -c1-230 | awk '{printf "%s%%0A", $0}' || true)
             if [ -n "$msg" ]; then echo "::error title=Kotlin errors ($f)::${msg}"; fi
             other=$( { grep -E 'FAILURE: |What went wrong|Execution failed| FAILED|AssertionError|Exception' -A2 "$f" || true; } | head -120 | cut -c1-260 | awk '{printf "%s%%0A", $0}' || true)
             if [ -n "$other" ]; then echo "::error title=Other ($f)::${other}"; fi
           done
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Tyboard-build
+          path: dist
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SIGNED: ${{ needs.build.outputs.signed }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          {
+            echo "## Tyboard ${VERSION}"
+            echo
+            echo "Typing engine, security and release-process upgrade. Full details: README.md and SECURITY_AUDIT.md."
+            echo
+            if [ "$SIGNED" = "true" ]; then
+              echo "- **Tyboard-release.apk**: production build, signed with the project's own permanent key."
+            else
+              echo "- **No production APK in this release.** The release signing key has not been configured in GitHub Secrets yet, and the debug key is never used for production builds (see docs/SIGNING.md)."
+            fi
+            echo "- **Tyboard-debug.apk**: debug build (package com.tynote.tyboard.debug), for testing only."
+            echo "- **SHA256SUMS.txt**, **APK_VERIFICATION.md** (signature + package ID checks), **TEST_RESULTS.md**, **SECURITY_AUDIT.md**."
+            echo
+            echo "Verify: \`sha256sum -c SHA256SUMS.txt\`"
+            echo
+            echo "Checksums:"
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > notes.md
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Tyboard ${VERSION}" --notes-file notes.md
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Tyboard ${VERSION}" --notes-file notes.md
+          fi

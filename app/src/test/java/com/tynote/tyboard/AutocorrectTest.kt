@@ -73,9 +73,12 @@ class AutocorrectTest {
     fun commonTyposAreFixed() {
         val cases = mapOf(
             "teh" to "the", "recieve" to "receive", "becuase" to "because", "thier" to "their",
-            "freind" to "friend", "tomorow" to "tomorrow", "definately" to "definitely", "adn" to "and", "wich" to "which"
+            "freind" to "friend", "tomorow" to "tomorrow", "definately" to "definitely", "adn" to "and"
         )
-        for ((typo, fix) in cases) assertEquals("'$typo'", fix, engine.autocorrection(typo, null))
+        // "wich" is deliberately absent: "with" and "which" are equally close, so the engine must not guess.
+        val bad = cases.filter { (typo, fix) -> engine.autocorrection(typo, null) != fix }
+            .map { (typo, fix) -> "$typo->$fix got ${engine.autocorrection(typo, null)}" }
+        assertTrue("typos not fixed: $bad", bad.isEmpty())
     }
 
     @Test

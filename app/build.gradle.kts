@@ -11,13 +11,13 @@ android {
         applicationId = "com.tynote.tyboard"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Release signing: supply these environment variables to sign with your own key.
-    // Without them the release build is signed with the local debug key so it stays installable.
+    // Release signing: supply these environment variables to sign with your own permanent key.
+    // Without them the release build is left UNSIGNED. It is never signed with the debug key.
     val ksFile = System.getenv("TYBOARD_KEYSTORE_FILE")
     signingConfigs {
         if (ksFile != null) {
@@ -33,11 +33,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = if (ksFile != null) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            if (ksFile != null) signingConfig = signingConfigs.getByName("release")
         }
         debug {
             applicationIdSuffix = ".debug"

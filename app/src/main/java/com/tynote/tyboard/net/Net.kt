@@ -31,8 +31,20 @@ object Http {
         }
     }
 
+    /** Hard limit on any single response, so a hostile server cannot exhaust memory or storage. */
+    const val MAX_BYTES = 6 * 1024 * 1024
+
+    /** Opens a connection ONLY for https URLs. Plain http is refused so typed text can never leave unencrypted. */
+    fun open(url: String): HttpURLConnection {
+        val u = URL(url)
+        require(u.protocol.equals("https", ignoreCase = true)) { "Only https:// connections are allowed" }
+        val c = u.openConnection() as HttpURLConnection
+        c.instanceFollowRedirects = false
+        return c
+    }
+
     fun get(url: String, timeoutMs: Int = 10000): String {
-        val c = URL(url).openConnection() as HttpURLConnection
+        val c = open(url)
         try {
             c.connectTimeout = timeoutMs
             c.readTimeout = timeoutMs
@@ -47,7 +59,7 @@ object Http {
     }
 
     fun postJson(url: String, body: JSONObject, timeoutMs: Int = 15000): String {
-        val c = URL(url).openConnection() as HttpURLConnection
+        val c = open(url)
         try {
             c.connectTimeout = timeoutMs
             c.readTimeout = timeoutMs
@@ -65,21 +77,21 @@ object Http {
     }
 
     fun download(url: String, target: File, timeoutMs: Int = 20000) {
-        val c = URL(url).openConnection() as HttpURLConnection
+        val c = open(url)
         try {
             c.connectTimeout = timeoutMs
             c.readTimeout = timeoutMs
             c.setRequestProperty("User-Agent", "Tyboard/1.0")
             if (c.responseCode !in 200..299) throw java.io.IOException("HTTP ${c.responseCode}")
             target.parentFile?.mkdirs()
-            c.inputStream.use { input -> target.outputStream().use { out -> input.copyTo(out) } }
+            c.inputStream.use { input -> target.outputStream().use { out -> copyLimited(input, out) } }
         } finally {
             c.disconnect()
         }
     }
 
     fun bytes(url: String, timeoutMs: Int = 12000): ByteArray {
-        val c = URL(url).openConnection() as HttpURLConnection
+        val c = open(url)
         try {
             c.connectTimeout = timeoutMs
             c.readTimeout = timeoutMs
@@ -93,8 +105,20 @@ object Http {
 
     private fun readAll(input: InputStream): ByteArray {
         val out = ByteArrayOutputStream()
-        input.copyTo(out)
+        copyLimited(input, out)
         return out.toByteArray()
+    }
+
+    private fun copyLimited(input: InputStream, out: java.io.OutputStream) {
+        val buf = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > MAX_BYTES) throw java.io.IOException("Response too large")
+            out.write(buf, 0, n)
+        }
     }
 
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")

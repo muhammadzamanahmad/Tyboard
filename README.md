@@ -13,7 +13,14 @@ A private, customizable Android keyboard (input method) by **Tynote**. Original 
 - **Customization:** 10 themes, light/dark/system, custom colours, custom background image, key style / corners / borders / opacity / fonts / text size, key sounds + volume, haptics, height, one-handed and floating-style modes, customizable toolbar.
 - **Advanced:** searchable settings, personal dictionary, text shortcuts, incognito mode, recently used features, privacy controls (erase data).
 
-## What's new in 1.1.0
+## What's new in 2.0.0
+- **Typing engine rebuilt:** ~133k-word English dictionary (SymSpell/Google Books n-grams, see [NOTICE.md](NOTICE.md)), keyboard-proximity and frequency ranking, conservative autocorrect (known words are never replaced, short words and names protected, ambiguous typos left alone), contraction/`I` fixes, trigram + bigram next-word prediction, local learning (accepted corrections, restored words, personal dictionary). Fully offline.
+- **Suggestion bar:** always three items, your typed word first so you can keep it, one-tap restore after an autocorrect (or Backspace), emoji suggestions, independent switches for suggestions / autocorrect / next-word.
+- **Security:** HTTPS-only networking with size limits, API keys in encrypted storage, backup exclusions, pinned least-privilege CI. See [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+- **Releases:** debug APK + signed production APK (only when you add your own signing key as GitHub Secrets, see [docs/SIGNING.md](docs/SIGNING.md)), SHA-256 checksums, APK verification and test reports attached to each release.
+- **Honest limits:** Spanish and German dictionaries are still small, so autocorrect is off for them. Microphone, translation and IME behaviour in other apps need on-device testing; CI runs JVM unit tests and lint only.
+
+## 1.1.0
 - **Voice typing:** reworked permission flow (falls back to Android's app-settings page if the system prompt is blocked), listening / processing / error states, offline-to-online fallback, clearer error messages.
 - **Translation:** in-panel "Turn on" consent (no detour into settings), language-code fixes, entity decoding, and specific errors for no internet, timeouts and quota limits.
 - **Clipboard:** copy, pin, edit, delete, "Save current clipboard", and an honest note that Android only lets the active keyboard see copies made while it is active.

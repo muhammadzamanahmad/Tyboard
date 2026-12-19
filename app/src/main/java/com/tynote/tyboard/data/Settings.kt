@@ -29,17 +29,43 @@ class Settings private constructor(val context: Context, val sp: SharedPreferenc
         def
     }
 
+    /** API keys live in the encrypted store, never in the plain preferences file. */
+    private fun isSecret(key: String) = key in SECRET_KEYS
+
+    private fun secure(): SharedPreferences = SecureStore.get(context)
+
     fun str(key: String): String {
         val def = SettingsRegistry.byKey[key]?.defStr ?: ""
-        return sp.getString(key, def) ?: def
+        return str(key, def)
     }
 
-    fun str(key: String, def: String): String = sp.getString(key, def) ?: def
+    fun str(key: String, def: String): String {
+        if (!isSecret(key)) return sp.getString(key, def) ?: def
+        val enc = secure()
+        enc.getString(key, null)?.let { return it }
+        // One-time migration of a key saved in plain preferences by an older version.
+        val legacy = sp.getString(key, null)
+        if (legacy != null) {
+            enc.edit().putString(key, legacy).apply()
+            sp.edit().remove(key).apply()
+            return legacy
+        }
+        return def
+    }
 
     fun putBool(key: String, v: Boolean) = sp.edit().putBoolean(key, v).apply()
     fun putInt(key: String, v: Int) = sp.edit().putInt(key, v).apply()
-    fun putStr(key: String, v: String) = sp.edit().putString(key, v).apply()
-    fun remove(key: String) = sp.edit().remove(key).apply()
+    fun putStr(key: String, v: String) {
+        if (isSecret(key)) {
+            secure().edit().putString(key, v).apply()
+            sp.edit().remove(key).apply()
+        } else sp.edit().putString(key, v).apply()
+    }
+
+    fun remove(key: String) {
+        sp.edit().remove(key).apply()
+        if (isSecret(key)) secure().edit().remove(key).apply()
+    }
 
     fun csv(key: String, def: String): List<String> =
         str(key, def).split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -57,6 +83,7 @@ class Settings private constructor(val context: Context, val sp: SharedPreferenc
         val e = sp.edit()
         for (k in sp.all.keys.toList()) e.remove(k)
         e.apply()
+        for (k in SECRET_KEYS) secure().edit().remove(k).apply()
         com.tynote.tyboard.ime.BackgroundImage.delete(context)
     }
 
@@ -81,6 +108,8 @@ class Settings private constructor(val context: Context, val sp: SharedPreferenc
                 }
             }
         }
+
+        val SECRET_KEYS = setOf(K.GIPHY_KEY, K.TR_LIBRE_KEY)
 
         const val DEFAULT_TOOLBAR = "clipboard,translate,settings,voice"
     }
