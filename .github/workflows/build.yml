@@ -69,8 +69,8 @@ jobs:
         run: |
           for f in test.log build.log; do
             [ -f "$f" ] || continue
-            msg=$(grep -E '^e: ' "$f" | sed -E 's#file:///home/runner/work/[^/]+/[^/]+/app/src/main/java/com/tynote/tyboard/##' | sort -u | head -150 | cut -c1-230 | awk '{printf "%s%%0A", $0}')
-            [ -n "$msg" ] && echo "::error title=Kotlin errors ($f)::${msg}"
-            other=$(grep -E 'FAILURE: |What went wrong|Execution failed|FAILED|Test.*FAILED|AssertionError' -A1 "$f" | head -40 | cut -c1-200 | awk '{printf "%s%%0A", $0}')
-            [ -n "$other" ] && echo "::error title=Other ($f)::${other}"
+            msg=$( { grep -E '^e: ' "$f" || true; } | sed -E 's#file:///home/runner/work/[^/]+/[^/]+/app/src/main/java/com/tynote/tyboard/##' | sort -u | head -150 | cut -c1-230 | awk '{printf "%s%%0A", $0}' || true)
+            if [ -n "$msg" ]; then echo "::error title=Kotlin errors ($f)::${msg}"; fi
+            other=$( { grep -E 'FAILURE: |What went wrong|Execution failed| FAILED|AssertionError|Exception' -A2 "$f" || true; } | head -120 | cut -c1-260 | awk '{printf "%s%%0A", $0}' || true)
+            if [ -n "$other" ]; then echo "::error title=Other ($f)::${other}"; fi
           done
