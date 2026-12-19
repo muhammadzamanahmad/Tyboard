@@ -130,6 +130,8 @@ class GifPanel(context: Context, private val host: PanelHost) : Panel(context) {
         (chipsRow.parent as? View)?.visibility = if (tab == "gif") View.VISIBLE else View.GONE
     }
 
+    fun showStickers() = selectTab("stickers")
+
     private fun selectTab(which: String) {
         tab = which
         rebuildTabs()

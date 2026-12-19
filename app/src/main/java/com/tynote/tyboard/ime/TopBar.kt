@@ -6,6 +6,7 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.tynote.tyboard.dpi
@@ -25,8 +26,16 @@ class TopBar(context: Context) : FrameLayout(context) {
         }
 
     private var mode = Mode.SUGGEST
-    private var toolbarOpen = false
-    private val toggle = TextView(context)
+    private val toggle = ImageView(context)
+
+    /** True while the expanded feature panel is open: the grid button becomes a close button. */
+    var expanded = false
+        set(value) {
+            field = value
+            render()
+        }
+
+    var onExpand: () -> Unit = {}
     private val content = FrameLayout(context)
 
     private var suggestions: List<String> = emptyList()
@@ -49,13 +58,10 @@ class TopBar(context: Context) : FrameLayout(context) {
 
     init {
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        toggle.gravity = Gravity.CENTER
-        toggle.textSize = 20f
-        toggle.setOnClickListener {
-            toolbarOpen = !toolbarOpen
-            render()
-        }
-        addView(toggle, LayoutParams(context.dpi(40), LayoutParams.MATCH_PARENT))
+        toggle.scaleType = ImageView.ScaleType.FIT_CENTER
+        toggle.setPadding(context.dpi(11), context.dpi(11), context.dpi(11), context.dpi(11))
+        toggle.setOnClickListener { onExpand() }
+        addView(toggle, LayoutParams(context.dpi(46), LayoutParams.MATCH_PARENT))
         render()
     }
 
@@ -66,21 +72,17 @@ class TopBar(context: Context) : FrameLayout(context) {
         liveText = liveTranslation
         onPick = pick
         onLive = live
-        if (mode == Mode.SUGGEST && !toolbarOpen) render()
+        if (mode == Mode.SUGGEST) render()
     }
 
     fun setToolbar(items: List<ToolbarItem>, click: (ToolbarItem) -> Unit) {
         toolbarItems = items
         onToolbar = click
-        if (mode == Mode.SUGGEST && toolbarOpen) render()
+        if (mode == Mode.SUGGEST) render()
     }
 
-    fun closeToolbar() {
-        if (toolbarOpen) {
-            toolbarOpen = false
-            if (mode == Mode.SUGGEST) render()
-        }
-    }
+    /** Kept for callers; the toolbar is now shown automatically whenever there are no suggestions. */
+    fun closeToolbar() {}
 
     fun showResults(label: String, items: List<String>, pick: (String) -> Unit, close: () -> Unit) {
         mode = Mode.RESULTS
@@ -119,17 +121,23 @@ class TopBar(context: Context) : FrameLayout(context) {
         captureView = null
         val suggestMode = mode == Mode.SUGGEST
         toggle.visibility = if (suggestMode) View.VISIBLE else View.GONE
-        toggle.setTextColor(theme.hint)
-        toggle.text = if (toolbarOpen) "✕" else "⋯"
+        toggle.setImageDrawable(Icons.drawable(if (expanded) "close" else "grid", theme.text))
+        toggle.contentDescription = if (expanded) "Close features" else "Show features"
+        toggle.background = if (expanded) UI.rounded(blendBg(), 24f, context) else null
         content.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).also {
-            it.leftMargin = if (suggestMode) context.dpi(40) else 0
+            it.leftMargin = if (suggestMode) context.dpi(46) else 0
         }
         when (mode) {
-            Mode.SUGGEST -> content.addView(if (toolbarOpen) buildToolbar() else buildSuggestions())
+            Mode.SUGGEST -> {
+                val showSuggestions = !expanded && (suggestions.isNotEmpty() || liveText != null)
+                content.addView(if (showSuggestions) buildSuggestions() else buildToolbar())
+            }
             Mode.RESULTS -> content.addView(buildResults())
             Mode.CAPTURE -> content.addView(buildCapture())
         }
     }
+
+    private fun blendBg(): Int = com.tynote.tyboard.blend(theme.strip, theme.accent, 0.22f)
 
     private fun cell(text: String, bold: Boolean, color: Int, size: Float = 16f): TextView {
         val tv = TextView(context)
@@ -175,42 +183,29 @@ class TopBar(context: Context) : FrameLayout(context) {
     }
 
     private fun buildToolbar(): View {
-        val inner = UI.row(context)
-        for (item in toolbarItems) {
+        val row = UI.row(context)
+        for (item in toolbarItems.take(5)) {
+            val cell = FrameLayout(context)
             val glyph = Icons.imageView(context, item.id, theme.text)
-            if (glyph != null) {
-                glyph.contentDescription = item.label
-                glyph.setOnClickListener { onToolbar(item) }
-                inner.addView(glyph, LinearLayout.LayoutParams(context.dpi(48), LinearLayout.LayoutParams.MATCH_PARENT))
-                continue
-            }
-            val tv = TextView(context)
-            tv.text = item.icon
-            tv.gravity = Gravity.CENTER
-            tv.setTextColor(theme.text)
-            tv.contentDescription = item.label
-            if (item.icon.length <= 3 && item.icon.all { it.isLetter() }) {
-                tv.textSize = 12f
-                tv.setTypeface(tv.typeface, Typeface.BOLD)
-                tv.background = UI.rounded(theme.key, 6f, context)
-                tv.setPadding(context.dpi(6), context.dpi(2), context.dpi(6), context.dpi(2))
+            val view: View = if (glyph != null) {
+                glyph.setPadding(context.dpi(9), context.dpi(9), context.dpi(9), context.dpi(9))
+                glyph
             } else {
-                tv.textSize = 20f
+                val tv = TextView(context)
+                tv.text = item.icon
+                tv.gravity = Gravity.CENTER
+                tv.textSize = 18f
+                tv.setTextColor(theme.text)
+                tv
             }
-            tv.setOnClickListener { onToolbar(item) }
-            val lp = LinearLayout.LayoutParams(context.dpi(48), LinearLayout.LayoutParams.MATCH_PARENT)
-            if (tv.background != null) {
-                // keep the GIF label as a compact badge in the middle of its cell
-                val wrap = FrameLayout(context)
-                val badge = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER)
-                wrap.addView(tv, badge)
-                wrap.setOnClickListener { onToolbar(item) }
-                inner.addView(wrap, lp)
-            } else {
-                inner.addView(tv, lp)
-            }
+            view.contentDescription = item.label
+            view.setOnClickListener { onToolbar(item) }
+            val size = context.dpi(40)
+            if (item.id == "voice") view.background = UI.rounded(theme.key, 20f, context)
+            cell.addView(view, LayoutParams(size, size, Gravity.CENTER))
+            row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         }
-        return UI.hscroll(context, inner)
+        return row
     }
 
     private fun buildResults(): View {

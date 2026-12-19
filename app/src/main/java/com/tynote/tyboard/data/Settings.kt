@@ -82,6 +82,6 @@ class Settings private constructor(val context: Context, val sp: SharedPreferenc
             }
         }
 
-        const val DEFAULT_TOOLBAR = "emoji,clipboard,voice,translate,gif,edit,settings"
+        const val DEFAULT_TOOLBAR = "clipboard,translate,settings,voice"
     }
 }

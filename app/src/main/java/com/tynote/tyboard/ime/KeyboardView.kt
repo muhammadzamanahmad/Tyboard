@@ -227,7 +227,7 @@ class KeyboardView(context: Context) : View(context) {
         val gx = context.dp(2.5f)
         val gy = context.dp(3.5f)
         rect.set(c.l + gx, c.t + gy, c.r - gx, c.b - gy)
-        val radius = context.dp(cornerDp)
+        val radius = if (c.key.pill) rect.height() / 2f else context.dp(cornerDp)
 
         val accentKey = k.code == Codes.ENTER
         val shiftOn = k.code == Codes.SHIFT && shiftState != ShiftState.OFF
@@ -264,6 +264,7 @@ class KeyboardView(context: Context) : View(context) {
             Codes.DELETE -> drawDeleteIcon(canvas, rect.centerX(), rect.centerY(), rowH * 0.17f, fg)
             Codes.ENTER -> {
                 if (k.label == "↵") drawEnterIcon(canvas, rect.centerX(), rect.centerY(), rowH * 0.16f, fg)
+                else if (k.label == "⌕") drawSearchIcon(canvas, rect.centerX(), rect.centerY(), rowH * 0.15f, fg)
                 else drawLabel(canvas, k.label, rect, rowH * 0.27f, fg)
             }
             Codes.SPACE -> if (spaceLabel.isNotEmpty()) drawLabel(canvas, spaceLabel, rect, rowH * 0.24f, theme.hint)
@@ -321,6 +322,15 @@ class KeyboardView(context: Context) : View(context) {
         val mx = cx + s * 0.3f
         c.drawLine(mx - d, cy - d, mx + d, cy + d, iconPaint)
         c.drawLine(mx - d, cy + d, mx + d, cy - d, iconPaint)
+    }
+
+    private fun drawSearchIcon(c: Canvas, cx: Float, cy: Float, s: Float, color: Int) {
+        iconPaint.color = color
+        iconPaint.style = Paint.Style.STROKE
+        iconPaint.strokeWidth = context.dp(2.2f)
+        iconPaint.strokeCap = Paint.Cap.ROUND
+        c.drawCircle(cx - s * 0.2f, cy - s * 0.2f, s * 0.85f, iconPaint)
+        c.drawLine(cx + s * 0.42f, cy + s * 0.42f, cx + s * 1.1f, cy + s * 1.1f, iconPaint)
     }
 
     private fun drawEnterIcon(c: Canvas, cx: Float, cy: Float, s: Float, color: Int) {

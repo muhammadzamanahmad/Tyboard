@@ -24,7 +24,9 @@ data class Key(
     val weight: Float = 1f,
     val popups: List<String> = emptyList(),
     val special: Boolean = false,
-    val hint: String? = null
+    val hint: String? = null,
+    /** Fully rounded (pill) shape, used for the mode and action keys. */
+    val pill: Boolean = false
 ) {
     val isChar: Boolean get() = code > 0 && code != Codes.ENTER && code != Codes.SPACE
     val isLetter: Boolean get() = isChar && label.length == 1 && label[0].isLetter()
@@ -112,7 +114,7 @@ object Layouts {
      */
     fun rows(def: LayoutDef, page: Page, numberRow: Boolean, enterLabel: String?, multiLang: Boolean): List<List<Key>> {
         val out = ArrayList<List<Key>>()
-        val enter = Key(enterLabel ?: "↵", Codes.ENTER, 1.5f, special = true)
+        val enter = Key(enterLabel ?: "↵", Codes.ENTER, 1.5f, special = true, pill = true)
         val del = Key("⌫", Codes.DELETE, 1.5f, special = true)
 
         when (page) {
@@ -184,13 +186,13 @@ object Layouts {
 
     private fun bottomRow(modeCode: Int, modeLabel: String, multiLang: Boolean, enter: Key, numpad: Boolean = false): List<Key> {
         val row = ArrayList<Key>()
-        row.add(Key(modeLabel, modeCode, 1.4f, special = true))
+        row.add(Key(modeLabel, modeCode, 1.5f, special = true, pill = true))
+        row.add(Key(",", ','.code, 1f, popups = topSymbolPopups[","] ?: emptyList(), special = true))
         row.add(Key("😀", Codes.EMOJI, 1f, special = true))
         if (numpad) row.add(Key("123", Codes.NUMPAD, 1f, special = true))
         if (multiLang) row.add(Key("🌐", Codes.LANGUAGE, 1f, special = true))
-        row.add(Key(",", ','.code, 1f, popups = topSymbolPopups[","] ?: emptyList()))
         row.add(Key(" ", Codes.SPACE, (if (multiLang) 3.2f else 4.2f) - (if (numpad) 1f else 0f)))
-        row.add(Key(".", '.'.code, 1f, popups = topSymbolPopups["."] ?: emptyList()))
+        row.add(Key(".", '.'.code, 1f, popups = topSymbolPopups["."] ?: emptyList(), special = true))
         row.add(enter)
         return row
     }

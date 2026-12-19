@@ -36,6 +36,8 @@ interface PanelHost {
     fun supportsImages(): Boolean
     fun toast(message: String)
     fun openSettings()
+    /** Opens a screen of the Tyboard settings app, e.g. "store" or "toolbar". */
+    fun openScreen(dest: String)
     fun isPrivateField(): Boolean
 }
 
@@ -119,17 +121,18 @@ data class ToolbarItem(val id: String, val icon: String, val label: String)
 
 object ToolbarItems {
     val all: List<ToolbarItem> = listOf(
+        ToolbarItem("theme", "🎨", "Theme"),
+        ToolbarItem("sticker", "🏷️", "Sticker"),
+        ToolbarItem("gif", "GIF", "GIF"),
         ToolbarItem("emoji", "😀", "Emoji"),
-        ToolbarItem("clipboard", "📋", "Clipboard"),
-        ToolbarItem("voice", "🎤", "Voice typing"),
-        ToolbarItem("translate", "🌐", "Translate"),
-        ToolbarItem("gif", "GIF", "GIFs & stickers"),
+        ToolbarItem("onehand", "🤚", "One-handed"),
         ToolbarItem("edit", "✎", "Text editing"),
         ToolbarItem("numpad", "123", "Number pad"),
-        ToolbarItem("onehand", "🤚", "One-handed mode"),
-        ToolbarItem("floating", "🪟", "Floating mode"),
-        ToolbarItem("theme", "🎨", "Next theme"),
+        ToolbarItem("floating", "🪟", "Floating"),
         ToolbarItem("incognito", "🕶️", "Incognito"),
+        ToolbarItem("clipboard", "📋", "Clipboard"),
+        ToolbarItem("translate", "🌐", "Translate"),
+        ToolbarItem("voice", "🎤", "Voice typing"),
         ToolbarItem("settings", "⚙️", "Settings")
     )
 

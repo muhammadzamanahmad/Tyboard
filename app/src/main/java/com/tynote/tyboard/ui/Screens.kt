@@ -807,7 +807,7 @@ class ToolbarFragment : BaseScreen() {
 
     override fun build() {
         val ctx = requireContext()
-        add(Ui.body(ctx, "Tick the buttons you want in the keyboard's toolbar (the strip of quick-action buttons above the keys) and use the arrows to reorder them."), 8)
+        add(Ui.body(ctx, "Tick up to five tools for the top bar of the keyboard (the row above the keys; the grid button at its left opens every tool) and use the arrows to reorder them. You can also edit it from the keyboard with the pencil button in the feature panel."), 8)
         load()
         list = Ui.vertical(ctx)
         add(list, 12)

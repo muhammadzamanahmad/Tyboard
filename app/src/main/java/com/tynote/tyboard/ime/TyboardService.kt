@@ -282,6 +282,9 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         area.clipToPadding = false
 
         topBar = TopBar(this)
+        topBar.onExpand = {
+            if (activePanel == "features" || activePanel == "toolbaredit") showKeyboard() else openPanel("features")
+        }
         keyboard = KeyboardView(this)
         keyboard.listener = keyListener
         panelHost = FrameLayout(this)
@@ -493,7 +496,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         if (info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) return null
         return when (info.imeOptions and EditorInfo.IME_MASK_ACTION) {
             EditorInfo.IME_ACTION_GO -> "Go"
-            EditorInfo.IME_ACTION_SEARCH -> "Search"
+            EditorInfo.IME_ACTION_SEARCH -> "⌕"
             EditorInfo.IME_ACTION_SEND -> "Send"
             EditorInfo.IME_ACTION_NEXT -> "Next"
             EditorInfo.IME_ACTION_DONE -> "Done"
@@ -1027,7 +1030,13 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
     private fun onToolbarItem(item: ToolbarItem) {
         settings.pushRecent(K.RECENT_FEATURES, item.id, 6)
         topBar.closeToolbar()
+        // Features that act on the keyboard itself (rather than open a panel) should return to typing.
+        if (activePanel == "features" && item.id in setOf("onehand", "floating", "numpad", "incognito")) showKeyboard()
         when (item.id) {
+            "sticker" -> {
+                openPanel("gif")
+                (panels["gif"] as? GifPanel)?.showStickers()
+            }
             "emoji" -> openPanel("emoji")
             "clipboard" -> openPanel("clipboard")
             "voice" -> openPanel("voice")
@@ -1045,10 +1054,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
                 settings.putStr(K.LAYOUT_MODE, next)
             }
             "floating" -> settings.putStr(K.LAYOUT_MODE, if (settings.str(K.LAYOUT_MODE) == "floating") "normal" else "floating")
-            "theme" -> {
-                val i = Themes.presets.indexOfFirst { it.id == settings.str(K.THEME, "indigo") }
-                settings.putStr(K.THEME, Themes.presets[(i + 1) % Themes.presets.size].id)
-            }
+            "theme" -> openPanel("theme")
             "incognito" -> {
                 val on = !settings.incognito
                 settings.putBool(K.INCOGNITO, on)
@@ -1063,6 +1069,9 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         "gif" -> GifPanel(this, hostBridge)
         "translate" -> TranslatePanel(this, hostBridge)
         "voice" -> VoicePanel(this, hostBridge) { toggleVoice() }
+        "features" -> FeaturesPanel(this, hostBridge, { onToolbarItem(it) }, { openPanel("toolbaredit") })
+        "theme" -> ThemePanel(this, hostBridge)
+        "toolbaredit" -> ToolbarEditPanel(this, hostBridge)
         else -> EditPanel(this, hostBridge)
     }
 
@@ -1085,6 +1094,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         keyboard.visibility = View.GONE
         panelHost.addView(p, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, panelHeight()))
         activePanel = id
+        topBar.expanded = id == "features" || id == "toolbaredit"
         p.onShown()
     }
 
@@ -1099,6 +1109,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         }
         if (id == "voice") voice?.stop()
         activePanel = null
+        topBar.expanded = false
         keyboard.visibility = View.VISIBLE
     }
 
@@ -1352,6 +1363,13 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         }
 
         override fun toast(message: String) = this@TyboardService.toast(message)
+
+        override fun openScreen(dest: String) {
+            val i = Intent(this@TyboardService, MainActivity::class.java)
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            i.putExtra("screen", dest)
+            startActivity(i)
+        }
 
         override fun openSettings() {
             val i = Intent(this@TyboardService, MainActivity::class.java)

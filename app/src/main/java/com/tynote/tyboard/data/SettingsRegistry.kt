@@ -77,7 +77,7 @@ object K {
     const val INCOGNITO = "incognito"
 
     // Toolbar / misc
-    const val TOOLBAR = "toolbar_items"
+    const val TOOLBAR = "toolbar_items_v2"
     const val RECENT_FEATURES = "recent_features"
     const val RECENT_SETTINGS = "recent_settings"
     const val ONBOARDED = "onboarded"
