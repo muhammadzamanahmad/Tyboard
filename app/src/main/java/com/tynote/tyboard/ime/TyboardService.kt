@@ -57,6 +57,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
 
     private lateinit var settings: Settings
     private lateinit var userDict: UserDictionary
+    private lateinit var corrections: com.tynote.tyboard.data.CorrectionStore
     private lateinit var shortcuts: ShortcutStore
     private lateinit var clipStore: ClipboardStore
     private lateinit var emojiStore: EmojiStore
@@ -125,6 +126,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         super.onCreate()
         settings = Settings.get(this)
         userDict = UserDictionary(this)
+        corrections = com.tynote.tyboard.data.CorrectionStore(this)
         shortcuts = ShortcutStore(this)
         clipStore = ClipboardStore(this)
         emojiStore = EmojiStore(settings)
@@ -217,6 +219,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (lastFix != null && SystemClock.uptimeMillis() - lastOwnEdit > 300) lastFix = null
         if (composing.isNotEmpty() && SystemClock.uptimeMillis() - lastOwnEdit > 300) {
             if (newSelStart != candidatesEnd || newSelEnd != candidatesEnd) {
                 composing.setLength(0)
@@ -554,6 +557,8 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
                 }
                 val eng = SuggestionEngine(dict, bigrams)
                 eng.userWords = userDict.confirmedWords().toMap()
+                eng.preferred = corrections.preferred()
+                eng.kept = keptWords
                 synchronized(engines) {
                     engines[def.dictId] = eng
                     decoders[def.dictId] = SwipeDecoder(dict)
@@ -570,7 +575,66 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
 
     private fun syncUserWords() {
         val map = userDict.confirmedWords().toMap()
-        synchronized(engines) { engines.values.forEach { it.userWords = map } }
+        val pref = corrections.preferred()
+        synchronized(engines) {
+            engines.values.forEach {
+                it.userWords = map
+                it.preferred = pref
+                it.kept = keptWords
+            }
+        }
+    }
+
+    // ---- undo of automatic corrections ----------------------------------------------------------------
+    /** The most recent automatic correction, kept until the next keystroke so it can be undone. */
+    private class Fix(val typed: String, val fixed: String)
+
+    private var lastFix: Fix? = null
+
+    /** Words the user restored this session: never corrected again until the keyboard restarts. */
+    private var keptWords: Set<String> = emptySet()
+
+    /** The user typed on after a correction: they accepted it, so remember that preference. */
+    private fun acceptFix() {
+        val f = lastFix ?: return
+        lastFix = null
+        if (settings.bool(K.LEARN_WORDS) && !settings.incognito && !privateField) {
+            corrections.record(f.typed, f.fixed)
+            syncUserWords()
+        }
+    }
+
+    /** Puts the original word back (used by backspace right after a correction and by the restore suggestion). */
+    private fun revertFix(persist: Boolean, recompose: Boolean): Boolean {
+        val f = lastFix ?: return false
+        val ic = currentInputConnection ?: return false
+        val before = ic.getTextBeforeCursor(f.fixed.length + 1, 0)?.toString() ?: return false
+        val sep = if (before.length == f.fixed.length + 1) before.last() else return false
+        if (before.dropLast(1) != f.fixed || !(sep == ' ' || !sep.isLetterOrDigit())) {
+            lastFix = null
+            return false
+        }
+        ic.deleteSurroundingText(f.fixed.length + 1, 0)
+        keptWords = keptWords + f.typed.lowercase()
+        if (persist && !settings.incognito && !privateField) {
+            userDict.add(f.typed)
+        }
+        lastFix = null
+        syncUserWords()
+        markEdit()
+        if (recompose && composingEnabled) {
+            composing.setLength(0)
+            composing.append(f.typed)
+            ic.setComposingText(composing, 1)
+            prevWord = prevWord2
+            prevWord2 = null
+        } else {
+            ic.commitText(f.typed + sep, 1)
+            prevWord = f.typed
+        }
+        updateShift()
+        refreshSuggestions()
+        return true
     }
 
     // ---- key listener ------------------------------------------------------------------------------
@@ -669,6 +733,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         }
         val ic = currentInputConnection ?: return
         markEdit()
+        acceptFix()
         if (swipePending) {
             finishComposing(false)
             ic.commitText(" ", 1)
@@ -777,6 +842,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
             refreshSuggestions()
             return
         }
+        if (composing.isEmpty() && lastFix != null && revertFix(persist = false, recompose = true)) return
         if (composing.isNotEmpty()) {
             composing.setLength(composing.length - 1)
             if (composing.isEmpty()) ic.commitText("", 1) else ic.setComposingText(composing, 1)
@@ -804,6 +870,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         }
         val ic = currentInputConnection ?: return
         markEdit()
+        acceptFix()
         finishComposing(true)
         swipePending = false
         val info = editor
@@ -833,11 +900,12 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         var word = typed
         val eng = engine()
         if (autocorrect && eng != null && settings.bool(K.AUTOCORRECT) && composingEnabled && !swipePending) {
-            eng.autocorrection(typed, prevWord)?.let { word = it }
+            eng.autocorrection(typed, prevWord, prevWord2)?.let { word = it }
         }
         if (ic != null) ic.commitText(word, 1)
         composing.setLength(0)
         markEdit()
+        lastFix = if (autocorrect && word.lowercase() != typed.lowercase()) Fix(typed, word) else null
         rememberWord(word, typed)
         return word
     }
@@ -849,7 +917,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
             userDict.learn(word)
             syncUserWords()
         }
-        if (canLearn && eng != null) prevWord?.let { eng.learnPair(it, word) }
+        if (canLearn && eng != null) prevWord?.let { eng.learnPair(it, word, prevWord2) }
         prevWord2 = prevWord
         prevWord = word
     }
@@ -901,28 +969,41 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
     private fun refreshSuggestions() {
         if (root == null) return
         if (capture != null) return
-        if (!settings.bool(K.SUGGESTIONS) || !suggestionsAllowed) {
+        if (!suggestionsAllowed) {
             showSuggestionStrip(emptyList(), 0)
             return
         }
         val eng = engine()
-        if (eng == null) {
-            showSuggestionStrip(emptyList(), 0)
-            return
-        }
         if (composing.isNotEmpty() && !swipePending) {
             val typed = composing.toString()
-            val list = eng.suggest(typed, prevWord)
-            var primary = 0
-            if (settings.bool(K.AUTOCORRECT)) {
-                val fix = eng.autocorrection(typed, prevWord)
-                if (fix != null) primary = list.indexOf(fix).coerceAtLeast(0)
+            if (!settings.bool(K.SUGGESTIONS)) {
+                showSuggestionStrip(emptyList(), 0)
+            } else if (eng == null) {
+                // The word list is still loading: never leave the bar blank.
+                showSuggestionStrip(listOf(typed), 0)
+            } else {
+                var list = eng.suggest(typed, prevWord, prevWord2)
+                var primary = 0
+                if (settings.bool(K.AUTOCORRECT)) {
+                    val fix = eng.autocorrection(typed, prevWord, prevWord2)
+                    if (fix != null) {
+                        if (!list.contains(fix)) list = listOf(typed, fix) + list.drop(1).take(1)
+                        primary = list.indexOf(fix)
+                    }
+                }
+                val emoji = emojiSuggestions(typed)
+                if (emoji.isNotEmpty()) list = (list.take(if (list.size >= 3) 2 else list.size) + emoji.take(1)).distinct()
+                showSuggestionStrip(list, primary)
             }
-            showSuggestionStrip(list + emojiSuggestions(typed), primary)
-        } else if (composing.isEmpty() && settings.bool(K.NEXT_WORD)) {
-            showSuggestionStrip(eng.nextWords(prevWord, prevWord2), -1)
         } else if (composing.isEmpty()) {
-            showSuggestionStrip(emptyList(), 0)
+            val fix = lastFix
+            val next = if (eng != null && settings.bool(K.NEXT_WORD)) eng.nextWords(prevWord, prevWord2, if (fix != null) 2 else 3) else emptyList()
+            if (fix != null) {
+                // One tap restores exactly what was typed, before the correction.
+                showSuggestionStrip(listOf("\u201C${fix.typed}\u201D") + next, -1)
+            } else {
+                showSuggestionStrip(next, -1)
+            }
         }
         scheduleLiveTranslation()
     }
@@ -948,13 +1029,29 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
     private fun pickSuggestion(word: String) {
         val ic = currentInputConnection ?: return
         markEdit()
+        if (word.length > 2 && word.first() == '\u201C' && word.last() == '\u201D') {
+            if (lastFix != null) revertFix(persist = true, recompose = false)
+            return
+        }
+        acceptFix()
         if (composing.isNotEmpty()) {
             val typed = composing.toString()
             composing.setLength(0)
             ic.commitText(word, 1)
             ic.commitText(" ", 1)
             swipePending = false
-            if (word.first().isLetter()) rememberWord(word, if (word == typed) typed else "") else emojiStore.addRecent(word)
+            val eng = engine()
+            if (word.first().isLetter()) {
+                if (word.lowercase() != typed.lowercase() && eng != null && !eng.isKnown(typed) &&
+                    settings.bool(K.LEARN_WORDS) && !settings.incognito && !privateField
+                ) {
+                    corrections.record(typed, word)
+                    syncUserWords()
+                }
+                rememberWord(word, if (word == typed) typed else "")
+            } else {
+                emojiStore.addRecent(word)
+            }
         } else {
             val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
             if (before.isNotEmpty() && !before[0].isWhitespace()) ic.commitText(" ", 1)
@@ -1222,7 +1319,7 @@ class TyboardService : InputMethodService(), SharedPreferences.OnSharedPreferenc
         val eng = engine()
         val list = when {
             eng == null -> emptyList()
-            composing.isNotEmpty() -> eng.suggest(composing.toString(), prevWord)
+            composing.isNotEmpty() -> eng.suggest(composing.toString(), prevWord, prevWord2)
             settings.bool(K.NEXT_WORD) -> eng.nextWords(prevWord, prevWord2)
             else -> emptyList()
         }

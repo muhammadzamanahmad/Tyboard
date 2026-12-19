@@ -87,6 +87,59 @@ class UserDictionary(context: Context) {
 }
 
 /** Text shortcuts, e.g. "omw" expands to "On my way!". Encrypted at rest. */
+/**
+ * Remembers which corrections the user accepted (typed -> chosen word), encrypted on this device.
+ * A pair must be accepted twice before it is used, so a single slip never teaches the keyboard a bad habit.
+ */
+class CorrectionStore(context: Context) {
+    private val sp = SecureStore.get(context)
+    private val counts = LinkedHashMap<String, Int>() // "typed	word" -> count
+
+    init {
+        for (line in (sp.getString(KEY, "") ?: "").split("\n")) {
+            val p = line.split("\t")
+            if (p.size == 3) counts[p[0] + "\t" + p[1]] = p[2].toIntOrNull() ?: 1
+        }
+    }
+
+    @Synchronized
+    fun record(typed: String, word: String) {
+        val t = typed.lowercase()
+        val w = word.lowercase()
+        if (t == w || t.length < 2 || w.length < 2 || t.any { it.isWhitespace() } || w.any { it.isWhitespace() }) return
+        val k = t + "\t" + w
+        counts[k] = (counts[k] ?: 0) + 1
+        if (counts.size > 500) counts.entries.minByOrNull { it.value }?.let { counts.remove(it.key) }
+        save()
+    }
+
+    @Synchronized
+    fun preferred(): Map<String, String> {
+        val best = HashMap<String, Pair<String, Int>>()
+        for ((k, c) in counts) {
+            if (c < 2) continue
+            val p = k.split("\t")
+            val cur = best[p[0]]
+            if (cur == null || c > cur.second) best[p[0]] = p[1] to c
+        }
+        return best.mapValues { it.value.first }
+    }
+
+    @Synchronized
+    fun clear() {
+        counts.clear()
+        save()
+    }
+
+    private fun save() {
+        sp.edit().putString(KEY, counts.entries.joinToString("\n") { it.key + "\t" + it.value }).apply()
+    }
+
+    companion object {
+        private const val KEY = "corrections"
+    }
+}
+
 class ShortcutStore(context: Context) {
     private val sp = SecureStore.get(context)
     private val map = LinkedHashMap<String, String>()

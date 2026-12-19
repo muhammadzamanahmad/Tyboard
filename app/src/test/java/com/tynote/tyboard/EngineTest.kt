@@ -17,7 +17,7 @@ class EngineTest {
     private val dict = WordDictionary(
         listOf("the", "be", "to", "of", "and", "hello", "help", "world", "receive", "because", "don't", "going", "that", "this")
     )
-    private val engine = SuggestionEngine(dict, SuggestionEngine.parseBigrams("how: are do to\nthank: you"))
+    private val engine = SuggestionEngine(dict, SuggestionEngine.parseBigrams("how: are do to\nthank: you"), minWordsForAutocorrect = 0)
 
     @Test
     fun completionsAreFrequencyOrdered() {

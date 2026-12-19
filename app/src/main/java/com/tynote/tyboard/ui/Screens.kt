@@ -486,6 +486,7 @@ class PrefScreenFragment : BaseScreen() {
         add(Ui.button(ctx, "Clear personal dictionary", false) {
             Ui.confirm(ctx, "Clear personal dictionary?", "All learned and added words will be deleted.", "Clear") {
                 UserDictionary(ctx).clear()
+                com.tynote.tyboard.data.CorrectionStore(ctx).clear()
                 toast("Dictionary cleared")
             }
         }, 6)
@@ -501,6 +502,7 @@ class PrefScreenFragment : BaseScreen() {
                 EmojiStore(settings).clearRecents()
                 settings.remove("emoji_favorites")
                 UserDictionary(ctx).clear()
+                com.tynote.tyboard.data.CorrectionStore(ctx).clear()
                 ShortcutStore(ctx).clear()
                 BackgroundImage.delete(ctx)
                 settings.putBool(K.BG_IMAGE, false)

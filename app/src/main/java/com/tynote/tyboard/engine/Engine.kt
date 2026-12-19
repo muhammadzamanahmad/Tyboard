@@ -8,10 +8,15 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Frequency-ordered word list. Pure Kotlin so it can be unit-tested on the JVM. */
-class WordDictionary(rawWords: List<String>) {
+class WordDictionary(rawWords: List<String>, poolSizeHint: Int = -1) {
     val words: List<String>
     private val rank = HashMap<String, Int>()
     private val sorted: Array<String>
+
+    /** The most frequent words: the only ones proposed as corrections. Later words are only recognised as valid. */
+    val pool: List<String>
+    private val byFirst = HashMap<Char, ArrayList<String>>()
+    private val bySuffix = HashMap<String, ArrayList<String>>()
 
     init {
         val seen = LinkedHashSet<String>()
@@ -23,7 +28,18 @@ class WordDictionary(rawWords: List<String>) {
         words = seen.toList()
         for ((i, w) in words.withIndex()) rank[w] = i
         sorted = words.sorted().toTypedArray()
+        pool = if (poolSizeHint in 1 until words.size) words.subList(0, poolSizeHint) else words
+        for (w in pool) {
+            byFirst.getOrPut(w[0]) { ArrayList() }.add(w)
+            if (w.length > 1) bySuffix.getOrPut(w.substring(1)) { ArrayList() }.add(w)
+        }
     }
+
+    /** Pool words starting with [c], most frequent first. */
+    fun startingWith(c: Char): List<String> = byFirst[c] ?: emptyList()
+
+    /** Pool words equal to [tail] with any single first letter (catches a wrong first key). */
+    fun withTail(tail: String): List<String> = bySuffix[tail] ?: emptyList()
 
     fun contains(word: String): Boolean = rank.containsKey(word.lowercase())
 
@@ -51,7 +67,16 @@ class WordDictionary(rawWords: List<String>) {
     }
 
     companion object {
-        fun parse(text: String): WordDictionary = WordDictionary(text.split(Regex("\\s+")))
+        fun parse(text: String): WordDictionary {
+            var body = text
+            var pool = -1
+            if (body.startsWith("#pool=")) {
+                val nl = body.indexOf('\n')
+                pool = body.substring(6, if (nl < 0) body.length else nl).trim().toIntOrNull() ?: -1
+                body = if (nl < 0) "" else body.substring(nl + 1)
+            }
+            return WordDictionary(body.split(Regex("\\s+")), pool)
+        }
     }
 }
 
@@ -116,57 +141,124 @@ object EditDistance {
     }
 }
 
-/** Offline word suggestions, auto-correction and next-word prediction. */
+/** What the keyboard should do with a finished word. */
+data class Correction(val word: String, val cost: Float)
+
+/**
+ * Offline word suggestions, conservative auto-correction and next-word prediction.
+ *
+ * Design rules (they exist because aggressive correction is worse than none):
+ *  - a word that is in the dictionary, the user's dictionary or was explicitly kept by the user is never changed;
+ *  - names (capitalised mid-sentence), ALL-CAPS, anything with digits or symbols is never changed;
+ *  - words of one or two letters are never changed; three-letter words only for a clear transposition / adjacent-key slip;
+ *  - a correction needs a clear winner: if two candidates are about equally good the word is left alone;
+ *  - if the typed text is the start of real words (the user is mid-word) only a one-edit fix is allowed.
+ */
 class SuggestionEngine(
     val dict: WordDictionary,
-    private val bigrams: Map<String, List<String>> = emptyMap()
+    private val bigrams: Map<String, List<String>> = emptyMap(),
+    /** Dictionaries smaller than this are too incomplete to judge spelling, so auto-correction is off. */
+    private val minWordsForAutocorrect: Int = 20000
 ) {
     /** Words the user taught the keyboard (lower-case word -> count). */
     @Volatile
     var userWords: Map<String, Int> = emptyMap()
 
-    // Session-only memory of word pairs. Never written to disk.
+    /** Corrections the user accepted before: typed (lower-case) -> chosen word. */
+    @Volatile
+    var preferred: Map<String, String> = emptyMap()
+
+    /** Typed words the user restored after an automatic correction: never correct these again. */
+    @Volatile
+    var kept: Set<String> = emptySet()
+
+    // Session-only memory of word sequences. Never written to disk.
     private val learnedPairs = HashMap<String, HashMap<String, Int>>()
+    private val learnedTriples = HashMap<String, HashMap<String, Int>>()
+
+    val autocorrectAvailable: Boolean get() = dict.words.size >= minWordsForAutocorrect
+
+    /** "dont" -> "don't", "im" -> "i'm": contractions typed without the apostrophe that are not words themselves. */
+    private val apostropheFix: Map<String, String> by lazy {
+        val m = HashMap<String, String>()
+        for (w in dict.pool) if (w.contains('\'')) {
+            val bare = w.replace("'", "")
+            if (bare.length >= 2 && !dict.contains(bare)) m.putIfAbsent(bare, w)
+        }
+        m
+    }
 
     fun isKnown(word: String): Boolean {
         val w = word.lowercase()
-        return dict.contains(w) || userWords.containsKey(w)
+        return dict.contains(w) || userWords.containsKey(w) || kept.contains(w)
     }
 
     private fun freqScore(word: String): Double {
         val r = dict.rankOf(word)
         if (r >= 0) return -ln(r + 2.0)
-        val c = userWords[word.lowercase()] ?: return -9.0
-        return 0.5 + min(c, 20) * 0.08
+        val c = userWords[word.lowercase()] ?: return -12.0
+        return -3.0 + min(c, 20) * 0.15
     }
 
-    private fun contextBonus(prev: String?, candidate: String): Double {
-        if (prev == null) return 0.0
-        val p = prev.lowercase()
-        val list = bigrams[p]
+    private fun contextBonus(prev: String?, prev2: String?, candidate: String): Double {
+        val c = candidate.lowercase()
         var bonus = 0.0
-        if (list != null) {
-            val i = list.indexOf(candidate.lowercase())
-            if (i >= 0) bonus += 1.5 - i * 0.2
+        if (prev != null) {
+            val p = prev.lowercase()
+            val i = bigrams[p]?.indexOf(c) ?: -1
+            if (i >= 0) bonus += 1.6 - min(i, 5) * 0.2
+            learnedPairs[p]?.get(c)?.let { bonus += min(it, 5) * 0.4 }
+            if (prev2 != null) {
+                val key = prev2.lowercase() + " " + p
+                val j = bigrams[key]?.indexOf(c) ?: -1
+                if (j >= 0) bonus += 1.2 - min(j, 4) * 0.2
+                learnedTriples[key]?.get(c)?.let { bonus += min(it, 4) * 0.5 }
+            }
         }
-        val l = learnedPairs[p]?.get(candidate.lowercase())
-        if (l != null) bonus += min(l, 5) * 0.5
         return bonus
     }
 
     private class Scored(val word: String, val score: Double, val cost: Float)
 
-    private fun corrections(lower: String, prev: String?, limitCost: Float): List<Scored> {
-        val out = ArrayList<Scored>()
+    private fun transpositions(lower: String): List<String> {
+        val out = ArrayList<String>()
+        for (i in 0 until lower.length - 1) {
+            if (lower[i] == lower[i + 1]) continue
+            val c = lower.toCharArray()
+            val t = c[i]; c[i] = c[i + 1]; c[i + 1] = t
+            out.add(String(c))
+        }
+        return out
+    }
+
+    private fun maxCost(len: Int): Float = when {
+        len <= 3 -> 1.0f
+        len <= 5 -> 1.5f
+        len <= 7 -> 1.9f
+        else -> 2.1f
+    }
+
+    /** Candidate corrections for [lower], best first. Only dictionary pool words and confirmed user words are proposed. */
+    private fun corrections(lower: String, prev: String?, prev2: String?): List<Scored> {
+        val limit = maxCost(lower.length)
         val seen = HashSet<String>()
+        val out = ArrayList<Scored>()
         fun consider(w: String) {
             if (w == lower || !seen.add(w)) return
             if (abs(w.length - lower.length) > 2) return
-            val d = EditDistance.distance(lower, w, limitCost)
-            if (d <= limitCost) out.add(Scored(w, freqScore(w) - d * 2.2 + contextBonus(prev, w), d))
+            val d = EditDistance.distance(lower, w, limit)
+            if (d > limit) return
+            // a different first letter is only plausible for an adjacent key or a transposition
+            var penalty = 0.0
+            if (w[0] != lower[0] && d > 0.9f) penalty = 1.0
+            out.add(Scored(w, freqScore(w) - d * 2.4 - penalty + contextBonus(prev, prev2, w), d))
         }
-        for (w in dict.words) consider(w)
-        for ((w, c) in userWords) if (c >= 2) consider(w)
+        for (w in dict.startingWith(lower[0])) consider(w)
+        if (lower.length > 1) {
+            for (w in dict.withTail(lower.substring(1))) consider(w)
+            for (t in transpositions(lower)) if (dict.contains(t)) consider(t)
+        }
+        for ((w, c) in userWords) if (c >= 2 && w.isNotEmpty() && w[0] == lower[0]) consider(w)
         return out.sortedByDescending { it.score }
     }
 
@@ -177,83 +269,132 @@ class SuggestionEngine(
     }
 
     /**
-     * Up to [max] suggestions for the word being typed. The typed text itself is listed first when it is
-     * not a known word, so the user can always keep exactly what they typed.
+     * Up to [limit] suggestions for the word being typed, typed text first. Always returns at least the typed text,
+     * so the bar is never empty even when the dictionary is still loading or nothing matches.
      */
-    fun suggest(typed: String, prev: String?, limit: Int = 3): List<String> {
+    fun suggest(typed: String, prev: String?, prev2: String? = null, limit: Int = 3): List<String> {
         if (typed.isEmpty()) return emptyList()
         val lower = typed.lowercase()
         val scored = LinkedHashMap<String, Double>()
 
-        for (w in dict.completions(lower, 40)) {
-            scored[w] = freqScore(w) + contextBonus(prev, w) - (w.length - lower.length) * 0.05
+        for (w in dict.completions(lower, 60)) {
+            if (w == lower) continue
+            scored[w] = freqScore(w) + contextBonus(prev, prev2, w) - (w.length - lower.length) * 0.04
         }
         for ((w, c) in userWords) {
-            if (c >= 2 && w.startsWith(lower)) scored[w] = max(scored[w] ?: -99.0, freqScore(w) + 0.5)
+            if (c >= 2 && w.startsWith(lower) && w != lower) scored[w] = max(scored[w] ?: -99.0, freqScore(w) + 0.6)
         }
-        val known = isKnown(lower)
-        if (!known && lower.length >= 2) {
-            val limit = if (lower.length <= 3) 1.1f else 2.1f
-            for (c in corrections(lower, prev, limit).take(6)) {
-                val s = c.score - 0.3
-                scored[c.word] = max(scored[c.word] ?: -99.0, s)
+        if (!isKnown(lower) && lower.length >= 2) {
+            for (c in corrections(lower, prev, prev2).take(8)) {
+                scored[c.word] = max(scored[c.word] ?: -99.0, c.score - 0.2)
             }
         }
-        val ranked = scored.entries.sortedByDescending { it.value }.map { applyCase(typed, it.key) }.toMutableList()
-        ranked.remove(typed)
-        val result = ArrayList<String>()
-        if (!known) result.add(typed)
-        for (r in ranked) {
+        preferred[lower]?.let { scored[it] = 50.0 }
+
+        val result = ArrayList<String>(limit)
+        result.add(typed)
+        for (r in scored.entries.sortedByDescending { it.value }) {
             if (result.size >= limit) break
-            if (!result.contains(r)) result.add(r)
+            val w = applyCase(typed, r.key)
+            if (!result.contains(w)) result.add(w)
         }
         return result
     }
 
-    /** The word that should replace [typed] on space, or null to keep it. */
-    fun autocorrection(typed: String, prev: String?): String? {
+    /** The word that should replace [typed] when the user presses space, or null to keep it. */
+    fun autocorrection(typed: String, prev: String?, prev2: String? = null): String? = decide(typed, prev, prev2)?.word
+
+    fun decide(typed: String, prev: String?, prev2: String? = null): Correction? {
+        if (typed.isEmpty()) return null
         val lower = typed.lowercase()
-        if (lower.length < 2) return null
-        if (lower.any { !it.isLetter() && it != '\'' }) return null
+
+        // "i" and its contractions are always capitalised; that is a capitalisation fix, not a spelling change.
+        if (lower == "i" && typed != "I") return Correction("I", 0f)
+        if (lower.startsWith("i'") && typed[0] == 'i' && dict.contains(lower)) return Correction("I" + typed.substring(1), 0f)
+
+        if (!autocorrectAvailable) return null
+        if (!kept.contains(lower) && !userWords.containsKey(lower)) {
+            apostropheFix[lower]?.let { fixed ->
+                val out = if (fixed.startsWith("i'")) "I" + fixed.substring(1) else applyCase(typed, fixed)
+                return Correction(out, 1f)
+            }
+        }
+        if (lower.length < 3) return null
+        if (typed.any { it.isDigit() } || lower.any { !it.isLetter() && it != '\'' }) return null
+        if (typed.drop(1).any { it.isUpperCase() }) return null                        // ALLCAPS, camelCase, abbreviations
+        if (typed[0].isUpperCase() && prev != null) return null                        // probably a name mid-sentence
         if (isKnown(lower)) return null
-        val limit = if (lower.length <= 3) 1.1f else 2.1f
-        val best = corrections(lower, prev, limit).firstOrNull() ?: return null
-        if (best.word.length < 2) return null
-        if (lower.length <= 3 && dict.rankOf(best.word) > 600) return null
-        if (best.cost > 1.8f && lower.length < 5) return null
-        return applyCase(typed, best.word)
+
+        // A correction the user accepted before wins.
+        preferred[lower]?.let { if (it != lower) return Correction(applyCase(typed, it), 0f) }
+
+        val cands = corrections(lower, prev, prev2)
+        val best = cands.firstOrNull() ?: return null
+        val second = cands.getOrNull(1)
+
+        val len = lower.length
+        val isPrefixOfRealWord = len >= 4 && dict.completions(lower, 1).isNotEmpty()
+        if (typed[0].isUpperCase() && best.cost > 0.85f) return null                   // unknown capitalised word: likely a name
+        if (isPrefixOfRealWord && best.cost > 1.05f) return null                       // mid-word: don't rewrite it
+        if (len == 3) {
+            if (best.cost > 0.85f) return null
+            if (dict.rankOf(best.word) !in 0..5000) return null
+        }
+        if (len == 4 && best.cost > 1.05f) return null
+        if (len in 5..6 && best.cost > 1.5f) return null
+        if (best.word[0] != lower[0] && best.cost > 0.85f) return null
+        if (dict.rankOf(best.word) > 30000 && best.cost > 0.85f) return null
+
+        // Need a clear winner.
+        if (second != null) {
+            val margin = best.score - second.score
+            if (margin < 0.9 && second.cost <= best.cost + 0.2f) return null
+        }
+        return Correction(applyCase(typed, best.word), best.cost)
     }
 
+    /** Up to [limit] likely next words; always full so the bar is never blank. */
     fun nextWords(prev1: String?, prev2: String?, limit: Int = 3): List<String> {
         val out = LinkedHashSet<String>()
         val p1 = prev1?.lowercase()
         val p2 = prev2?.lowercase()
         if (p1 != null) {
+            if (p2 != null) {
+                val key = "$p2 $p1"
+                learnedTriples[key]?.entries?.sortedByDescending { it.value }?.forEach { out.add(it.key) }
+                bigrams[key]?.let { out.addAll(it) }
+            }
             learnedPairs[p1]?.entries?.sortedByDescending { it.value }?.forEach { out.add(it.key) }
-            if (p2 != null) bigrams["$p2 $p1"]?.let { out.addAll(it) }
             bigrams[p1]?.let { out.addAll(it) }
         }
-        if (out.size < limit) {
-            for (w in listOf("I", "the", "to", "and", "a")) out.add(w)
+        for (w in listOf("I", "the", "to", "and", "a", "you")) {
+            if (out.size >= limit) break
+            out.add(w)
         }
         return out.take(limit)
     }
 
-    fun learnPair(prev: String, next: String) {
+    fun learnPair(prev: String, next: String, prev2: String? = null) {
         val p = prev.lowercase()
         val n = next.lowercase()
-        if (p.length < 1 || n.length < 2) return
+        if (p.isEmpty() || n.length < 2) return
         if (learnedPairs.size > 2000) learnedPairs.clear()
+        if (learnedTriples.size > 3000) learnedTriples.clear()
         val m = learnedPairs.getOrPut(p) { HashMap() }
         m[n] = (m[n] ?: 0) + 1
+        if (prev2 != null) {
+            val t = learnedTriples.getOrPut(prev2.lowercase() + " " + p) { HashMap() }
+            t[n] = (t[n] ?: 0) + 1
+        }
     }
 
     fun forgetSession() {
         learnedPairs.clear()
+        learnedTriples.clear()
     }
 
     companion object {
-        /** Parses lines of the form "word: next1 next2 next3". */
+        /** Parses lines of the form "word: next1 next2 next3" or "word1 word2: next1 next2". */
         fun parseBigrams(text: String): Map<String, List<String>> {
             val map = LinkedHashMap<String, MutableList<String>>()
             for (line in text.lines()) {
@@ -325,7 +466,7 @@ class SwipeDecoder(private val dict: WordDictionary) {
         val maxEnd = keyWidth * 1.7f
 
         val results = ArrayList<Pair<String, Float>>()
-        val candidates = LinkedHashSet<String>(dict.words)
+        val candidates = LinkedHashSet<String>(dict.pool)
         candidates.addAll(extraWords)
         for (w in candidates) {
             if (w.length < 2 || w.length > 16) continue
