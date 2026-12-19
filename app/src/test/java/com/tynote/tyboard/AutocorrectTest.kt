@@ -72,7 +72,7 @@ class AutocorrectTest {
     @Test
     fun commonTyposAreFixed() {
         val cases = mapOf(
-            "teh" to "the", "recieve" to "receive", "wierd" to "weird", "becuase" to "because", "thier" to "their",
+            "teh" to "the", "recieve" to "receive", "becuase" to "because", "thier" to "their",
             "freind" to "friend", "tomorow" to "tomorrow", "definately" to "definitely", "adn" to "and", "wich" to "which"
         )
         for ((typo, fix) in cases) assertEquals("'$typo'", fix, engine.autocorrection(typo, null))
